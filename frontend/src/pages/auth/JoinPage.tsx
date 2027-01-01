@@ -4,15 +4,13 @@ import { motion, AnimatePresence } from 'motion/react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
-import { AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { scaleInVariants, easings } from '../../lib/motion';
 
 export function JoinPage() {
   const [secretCode, setSecretCode] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const setAuth = useAuthStore((s) => s.setAuth);
@@ -24,7 +22,7 @@ export function JoinPage() {
     setLoading(true);
 
     try {
-      const res = await api.auth.joinFamily(username, email, secretCode, password);
+      const res = await api.auth.joinFamily(username.trim(), email.trim(), secretCode.trim());
       setAuth(res.access_token, res.user);
       navigate('/dashboard');
     } catch (err: unknown) {
@@ -75,7 +73,7 @@ export function JoinPage() {
           )}
         </AnimatePresence>
 
-        <form id="join-form" onSubmit={handleSubmit}>
+        <form id="join-form" onSubmit={handleSubmit} autoComplete="off">
           <div className="form-group" style={{ marginBottom: '1.25rem' }}>
             <label htmlFor="secret-code" className="form-label" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: 600, fontSize: '0.85rem' }}>
               Family Secret Invite Code
@@ -86,6 +84,7 @@ export function JoinPage() {
               value={secretCode}
               onChange={(e) => setSecretCode(e.target.value.toUpperCase())}
               placeholder="e.g. FAMD-7K9W2X"
+              autoComplete="one-time-code"
               required
               className="form-control"
               style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'var(--font-mono)', letterSpacing: '2px', textTransform: 'uppercase', fontWeight: 700 }}
@@ -102,13 +101,14 @@ export function JoinPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="e.g. Grandma_Meera"
+              autoComplete="off"
               required
               className="form-control"
               style={{ width: '100%', boxSizing: 'border-box' }}
             />
           </div>
 
-          <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+          <div className="form-group" style={{ marginBottom: '1.5rem' }}>
             <label htmlFor="email" className="form-label" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: 600, fontSize: '0.85rem' }}>
               Email Address
             </label>
@@ -118,36 +118,11 @@ export function JoinPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
+              autoComplete="off"
               required
               className="form-control"
               style={{ width: '100%', boxSizing: 'border-box' }}
             />
-          </div>
-
-          <div className="form-group" style={{ marginBottom: '1.5rem' }}>
-            <label htmlFor="password" className="form-label" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: 600, fontSize: '0.85rem' }}>
-              Choose a Password
-            </label>
-            <div className="password-input-wrapper">
-              <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-                className="form-control"
-                style={{ width: '100%', boxSizing: 'border-box' }}
-              />
-              <button
-                type="button"
-                className="password-toggle-btn"
-                aria-label="Toggle password visibility"
-                onClick={() => setShowPassword(!showPassword)}
-              >
-                {showPassword ? <EyeOff style={{ width: '1rem', height: '1rem' }} /> : <Eye style={{ width: '1rem', height: '1rem' }} />}
-              </button>
-            </div>
           </div>
 
           <motion.button

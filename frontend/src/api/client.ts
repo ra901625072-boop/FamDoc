@@ -220,15 +220,18 @@ export const api = {
       return data;
     },
 
-    async joinFamily(username: string, email: string, secretCode: string, password: string): Promise<AuthResponse> {
+    async joinFamily(username: string, email: string, secretCode: string, password?: string): Promise<AuthResponse> {
+      const payload: { username: string; email: string; secret_code: string; password?: string } = {
+        username,
+        email,
+        secret_code: secretCode,
+      };
+      if (password && password.trim()) {
+        payload.password = password;
+      }
       const data = await performRequest<AuthResponse>('/api/auth/family-login', {
         method: 'POST',
-        body: JSON.stringify({
-          username,
-          email,
-          secret_code: secretCode,
-          password,
-        }),
+        body: JSON.stringify(payload),
       });
       if (data && data.access_token && typeof window !== 'undefined') {
         localStorage.setItem('famdoc_token', data.access_token);

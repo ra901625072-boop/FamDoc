@@ -48,7 +48,7 @@ pub struct FamilyLogin {
     pub username: String,
     pub email: String,
     pub secret_code: String,
-    pub password: String,
+    pub password: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -813,7 +813,14 @@ pub async fn family_login(
     check_login_rate_limit(&state, &ip).await?;
     validate_username(&login_in.username, false)?;
     let email = validate_email(&login_in.email)?;
-    validate_password_strength(&login_in.password)?;
+    let provided_password = login_in
+        .password
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(pw) = provided_password {
+        validate_password_strength(pw)?;
+    }
     let sc_len = login_in.secret_code.chars().count();
     if !(8..=12).contains(&sc_len) {
         return Err(AppError::UnprocessableEntity(
@@ -844,9 +851,21 @@ pub async fn family_login(
 
     let user = if let Some(mut existing) = find_user_by_email(&state.db, &email, false).await? {
         if is_orphaned_member(&state.db, &existing).await? {
+            // Never bypass authentication for an existing password- or Google-protected account
+            if provided_password.is_none()
+                && (existing.password_hash.is_some() || existing.google_id.is_some())
+            {
+                return Err(AppError::unauthorized(
+                    "This email already has a FamDoc account. Please sign in with your password or Google Sign-In instead.",
+                ));
+            }
             if let Some(other) = find_user_by_username(&state.db, &login_in.username).await? {
                 if other.id != existing.id {
-                    if other.role == "member" && is_orphaned_member(&state.db, &other).await? {
+                    if other.role == "member"
+                        && is_orphaned_member(&state.db, &other).await?
+                        && (provided_password.is_some()
+                            || (other.password_hash.is_none() && other.google_id.is_none()))
+                    {
                         delete_user_row(&state.db, other.id).await?;
                     } else {
                         return Err(AppError::bad_request(
@@ -855,12 +874,15 @@ pub async fn family_login(
                     }
                 }
             }
-            let hashed = hash_password(&login_in.password).map_err(AppError::internal)?;
+            let hashed = match provided_password {
+                Some(pw) => Some(hash_password(pw).map_err(AppError::internal)?),
+                None => None,
+            };
             match &state.db {
                 DbPool::Sqlite(p) => {
                     sqlx::query("UPDATE users SET username = ?, password_hash = ?, role = 'member' WHERE id = ?")
                         .bind(&login_in.username)
-                        .bind(&hashed)
+                        .bind(hashed.as_deref())
                         .bind(existing.id)
                         .execute(p)
                         .await?;
@@ -868,23 +890,28 @@ pub async fn family_login(
                 DbPool::Postgres(p) => {
                     sqlx::query("UPDATE users SET username = $1, password_hash = $2, role = 'member' WHERE id = $3")
                         .bind(&login_in.username)
-                        .bind(&hashed)
+                        .bind(hashed.as_deref())
                         .bind(existing.id as i32)
                         .execute(p)
                         .await?;
                 }
             }
             existing.username = login_in.username.clone();
-            existing.password_hash = Some(hashed);
+            existing.password_hash = hashed;
             existing.role = "member".to_string();
             existing
         } else {
+            let Some(pw) = provided_password else {
+                return Err(AppError::unauthorized(
+                    "This email already has a FamDoc account. Please sign in with your password or Google Sign-In instead.",
+                ));
+            };
             let Some(pw_hash) = existing.password_hash.as_deref() else {
                 return Err(AppError::unauthorized(
                     "This email uses Google Sign-In. Please sign in with Google or reset your password first.",
                 ));
             };
-            if !verify_password(&login_in.password, pw_hash) {
+            if !verify_password(pw, pw_hash) {
                 return Err(AppError::unauthorized(
                     "Incorrect password for the existing account. Use Forgot Password if you do not remember it.",
                 ));
@@ -906,12 +933,15 @@ pub async fn family_login(
                 ));
             }
         }
-        let hashed = hash_password(&login_in.password).map_err(AppError::internal)?;
+        let hashed = match provided_password {
+            Some(pw) => Some(hash_password(pw).map_err(AppError::internal)?),
+            None => None,
+        };
         insert_user(
             &state.db,
             &login_in.username,
             &email,
-            Some(&hashed),
+            hashed.as_deref(),
             "member",
             None,
         )

@@ -396,6 +396,61 @@ async fn family_login_member_removal_rejoin_and_cross_user_cache_isolation() {
     )
     .await;
     assert_eq!(rjst, StatusCode::OK);
+
+    // Passwordless join succeeds for brand-new email using only the valid 5-minute secret code
+    let (pwless_st, _, pwless_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "nina_member",
+            "email": "nina@fam.com",
+            "secret_code": code
+        })),
+    )
+    .await;
+    assert_eq!(
+        pwless_st,
+        StatusCode::OK,
+        "passwordless join failed: {pwless_val}"
+    );
+    let nina_tok = pwless_val["access_token"].as_str().unwrap();
+    assert_eq!(
+        send_json(&app, "GET", "/api/auth/me", Some(nina_tok), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    // Security check: passwordless join MUST NOT take over existing admin/password-protected accounts
+    let (takeover_admin, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "fam_admin",
+            "email": "admin@fam.com",
+            "secret_code": code
+        })),
+    )
+    .await;
+    assert_eq!(takeover_admin, StatusCode::UNAUTHORIZED);
+
+    let (takeover_member, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "bob_member",
+            "email": "bob@fam.com",
+            "secret_code": code
+        })),
+    )
+    .await;
+    assert_eq!(takeover_member, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
