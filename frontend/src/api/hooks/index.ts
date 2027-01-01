@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
+import { useAuthStore } from '../../stores/useAuthStore';
 import type { SearchParams } from '../types';
 
 export const queryKeys = {
@@ -10,12 +11,27 @@ export const queryKeys = {
   dashboard: ['dashboard', 'stats'] as const,
   storageConfig: ['storage', 'config'] as const,
   storageAccounts: ['storage', 'accounts'] as const,
+  familyList: ['family', 'list'] as const,
   familyDetails: ['family', 'details'] as const,
   familyMembers: ['family', 'members'] as const,
   trash: ['trash'] as const,
   shareLinks: (fileId: number) => ['share', 'file', fileId] as const,
   publicShare: (token: string) => ['share', 'public', token] as const,
 };
+
+function clearFamilyScopedQueries(qc: ReturnType<typeof useQueryClient>) {
+  qc.removeQueries({ queryKey: queryKeys.folders });
+  qc.removeQueries({ queryKey: ['files'] });
+  qc.removeQueries({ queryKey: ['search'] });
+  qc.removeQueries({ queryKey: queryKeys.dashboard });
+  qc.removeQueries({ queryKey: queryKeys.storageConfig });
+  qc.removeQueries({ queryKey: queryKeys.storageAccounts });
+  qc.removeQueries({ queryKey: queryKeys.familyDetails });
+  qc.removeQueries({ queryKey: queryKeys.familyMembers });
+  qc.removeQueries({ queryKey: queryKeys.trash });
+  qc.invalidateQueries({ queryKey: queryKeys.authMe });
+  qc.invalidateQueries({ queryKey: queryKeys.familyList });
+}
 
 // ── Auth Hooks ──
 export function useCurrentUser() {
@@ -184,11 +200,61 @@ export function useDeleteStorageAccount() {
 }
 
 // ── Family Hooks ──
+export function useUserFamilies() {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('famdoc_token') : null;
+  return useQuery({
+    queryKey: queryKeys.familyList,
+    queryFn: () => api.family.list(),
+    enabled: Boolean(token),
+    staleTime: 30 * 1000,
+  });
+}
+
+export function useJoinAnotherFamily() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (secretCode: string) => api.family.join(secretCode),
+    onSuccess: (data) => {
+      if (data?.user) {
+        useAuthStore.getState().setUser(data.user);
+      }
+      clearFamilyScopedQueries(qc);
+    },
+  });
+}
+
+export function useSwitchFamily() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (familyId: string) => api.family.switchFamily(familyId),
+    onSuccess: (data) => {
+      if (data?.user) {
+        useAuthStore.getState().setUser(data.user);
+      }
+      clearFamilyScopedQueries(qc);
+    },
+  });
+}
+
+export function useLeaveFamily() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (familyId?: string) => api.family.leave(familyId),
+    onSuccess: (data) => {
+      if (data?.user) {
+        useAuthStore.getState().setUser(data.user);
+      }
+      clearFamilyScopedQueries(qc);
+    },
+  });
+}
+
 export function useFamilyDetails() {
   return useQuery({
     queryKey: queryKeys.familyDetails,
     queryFn: () => api.family.getDetails(),
     staleTime: 60 * 1000,
+    retry: false,
   });
 }
 
@@ -197,6 +263,7 @@ export function useFamilyMembers() {
     queryKey: queryKeys.familyMembers,
     queryFn: () => api.family.getMembers(),
     staleTime: 30 * 1000,
+    retry: false,
   });
 }
 
@@ -230,13 +297,18 @@ export function useRegenerateSecretCode() {
       api.family.regenerateCode(vars?.name, vars?.maxMembers),
     onSuccess: (data) => {
       if (data?.secret_code) {
+        const fid = data.family_id;
+        const expiresAt = data.expires_at || new Date(Date.now() + 5 * 60 * 1000).toISOString();
+        if (fid) {
+          localStorage.setItem(`famdoc_family_secret_code_${fid}`, data.secret_code);
+          localStorage.setItem(`famdoc_family_code_expires_at_${fid}`, expiresAt);
+        }
         localStorage.setItem('famdoc_family_secret_code', data.secret_code);
-        const expiresAt = data.expires_at || new Date(Date.now() + 60 * 1000).toISOString();
         localStorage.setItem('famdoc_family_code_expires_at', expiresAt);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(
             new CustomEvent('famdoc:secret-code-updated', {
-              detail: { secret_code: data.secret_code, expires_at: expiresAt },
+              detail: { family_id: fid, secret_code: data.secret_code, expires_at: expiresAt },
             })
           );
         }

@@ -2,7 +2,8 @@
 //! Handles PG `INT4`/`BIGINT`/`TIMESTAMPTZ`/`BOOLEAN` vs SQLite `INT8`/`DATETIME`/`INTEGER` cleanly.
 
 use crate::db::models::{
-    parse_db_timestamp, FamilyRow, FileRow, FolderRow, SharedLinkRow, StorageAccountRow, UserRow,
+    parse_db_timestamp, FamilyRow, FileRow, FolderRow, SharedLinkRow, StorageAccountRow,
+    UserFamilySummary, UserResponse, UserRow, MAX_FAMILIES_PER_USER,
 };
 use crate::db::DbPool;
 use chrono::{DateTime, Utc};
@@ -357,6 +358,7 @@ pub async fn create_user_session(
     client_type: &str,
     token_jti: &str,
     user_agent: Option<&str>,
+    active_family_id: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     let now = Utc::now();
     let ua_trimmed: Option<String> = user_agent
@@ -366,14 +368,15 @@ pub async fn create_user_session(
     match pool {
         DbPool::Sqlite(p) => {
             sqlx::query(
-                "INSERT INTO user_sessions (session_id, user_id, client_type, token_jti, user_agent, created_at, last_seen_at, revoked_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                "INSERT INTO user_sessions (session_id, user_id, client_type, token_jti, user_agent, active_family_id, created_at, last_seen_at, revoked_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
             )
             .bind(session_id)
             .bind(user_id)
             .bind(client_type)
             .bind(token_jti)
             .bind(ua_trimmed.as_deref())
+            .bind(active_family_id)
             .bind(now)
             .bind(now)
             .execute(p)
@@ -381,14 +384,15 @@ pub async fn create_user_session(
         }
         DbPool::Postgres(p) => {
             sqlx::query(
-                "INSERT INTO user_sessions (session_id, user_id, client_type, token_jti, user_agent, created_at, last_seen_at, revoked_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, NULL)",
+                "INSERT INTO user_sessions (session_id, user_id, client_type, token_jti, user_agent, active_family_id, created_at, last_seen_at, revoked_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL)",
             )
             .bind(session_id)
             .bind(user_id as i32)
             .bind(client_type)
             .bind(token_jti)
             .bind(ua_trimmed.as_deref())
+            .bind(active_family_id)
             .bind(now)
             .bind(now)
             .execute(p)
@@ -399,28 +403,31 @@ pub async fn create_user_session(
 }
 
 /// Checks whether a server-side session exists, belongs to `user_id`, and has not been revoked.
+/// Returns `Ok(Some(active_family_id))` when active, `Ok(None)` when missing/revoked.
 /// Touches `last_seen_at` only if older than 5 minutes to avoid unnecessary writes.
 pub async fn is_session_active(
     pool: &DbPool,
     session_id: &str,
     user_id: i64,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Option<Option<String>>, sqlx::Error> {
     let now = Utc::now();
     match pool {
         DbPool::Sqlite(p) => {
             let row = sqlx::query(
-                "SELECT last_seen_at, revoked_at FROM user_sessions WHERE session_id = ? AND user_id = ?",
+                "SELECT last_seen_at, revoked_at, active_family_id FROM user_sessions WHERE session_id = ? AND user_id = ?",
             )
             .bind(session_id)
             .bind(user_id)
             .fetch_optional(p)
             .await?;
             let Some(r) = row else {
-                return Ok(false);
+                return Ok(None);
             };
             if sq_opt_dt(&r, "revoked_at").is_some() {
-                return Ok(false);
+                return Ok(None);
             }
+            let active_family_id: Option<String> =
+                r.try_get("active_family_id").ok().flatten();
             let last_seen = sq_dt(&r, "last_seen_at");
             if (now - last_seen).num_seconds() >= 300 {
                 let _ = sqlx::query("UPDATE user_sessions SET last_seen_at = ? WHERE session_id = ?")
@@ -429,22 +436,24 @@ pub async fn is_session_active(
                     .execute(p)
                     .await;
             }
-            Ok(true)
+            Ok(Some(active_family_id))
         }
         DbPool::Postgres(p) => {
             let row = sqlx::query(
-                "SELECT last_seen_at, revoked_at FROM user_sessions WHERE session_id = $1 AND user_id = $2",
+                "SELECT last_seen_at, revoked_at, active_family_id FROM user_sessions WHERE session_id = $1 AND user_id = $2",
             )
             .bind(session_id)
             .bind(user_id as i32)
             .fetch_optional(p)
             .await?;
             let Some(r) = row else {
-                return Ok(false);
+                return Ok(None);
             };
             if pg_opt_dt(&r, "revoked_at").is_some() {
-                return Ok(false);
+                return Ok(None);
             }
+            let active_family_id: Option<String> =
+                r.try_get("active_family_id").ok().flatten();
             let last_seen = pg_dt(&r, "last_seen_at");
             if (now - last_seen).num_seconds() >= 300 {
                 let _ = sqlx::query("UPDATE user_sessions SET last_seen_at = $1 WHERE session_id = $2")
@@ -453,7 +462,298 @@ pub async fn is_session_active(
                     .execute(p)
                     .await;
             }
-            Ok(true)
+            Ok(Some(active_family_id))
+        }
+    }
+}
+
+pub async fn set_session_active_family(
+    pool: &DbPool,
+    session_id: &str,
+    user_id: i64,
+    active_family_id: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    match pool {
+        DbPool::Sqlite(p) => {
+            sqlx::query(
+                "UPDATE user_sessions SET active_family_id = ? WHERE session_id = ? AND user_id = ? AND revoked_at IS NULL",
+            )
+            .bind(active_family_id)
+            .bind(session_id)
+            .bind(user_id)
+            .execute(p)
+            .await?;
+        }
+        DbPool::Postgres(p) => {
+            sqlx::query(
+                "UPDATE user_sessions SET active_family_id = $1 WHERE session_id = $2 AND user_id = $3 AND revoked_at IS NULL",
+            )
+            .bind(active_family_id)
+            .bind(session_id)
+            .bind(user_id as i32)
+            .execute(p)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+pub async fn count_user_families(pool: &DbPool, user_id: i64) -> Result<i64, sqlx::Error> {
+    match pool {
+        DbPool::Sqlite(p) => {
+            sqlx::query_scalar(
+                "SELECT COUNT(DISTINCT family_id) FROM family_members WHERE user_id = ?",
+            )
+            .bind(user_id)
+            .fetch_one(p)
+            .await
+        }
+        DbPool::Postgres(p) => {
+            sqlx::query_scalar(
+                "SELECT CAST(COUNT(DISTINCT family_id) AS BIGINT) FROM family_members WHERE user_id = $1",
+            )
+            .bind(user_id as i32)
+            .fetch_one(p)
+            .await
+        }
+    }
+}
+
+pub async fn get_user_membership_role(
+    pool: &DbPool,
+    family_id: &str,
+    user_id: i64,
+) -> Result<Option<String>, sqlx::Error> {
+    match pool {
+        DbPool::Sqlite(p) => {
+            sqlx::query_scalar(
+                "SELECT role FROM family_members WHERE family_id = ? AND user_id = ?",
+            )
+            .bind(family_id)
+            .bind(user_id)
+            .fetch_optional(p)
+            .await
+        }
+        DbPool::Postgres(p) => {
+            sqlx::query_scalar(
+                "SELECT role FROM family_members WHERE family_id = $1 AND user_id = $2",
+            )
+            .bind(family_id)
+            .bind(user_id as i32)
+            .fetch_optional(p)
+            .await
+        }
+    }
+}
+
+pub async fn list_user_families(
+    pool: &DbPool,
+    user_id: i64,
+) -> Result<Vec<UserFamilySummary>, sqlx::Error> {
+    match pool {
+        DbPool::Sqlite(p) => {
+            let rows = sqlx::query(
+                "SELECT fm.family_id, fm.role, fm.joined_at, f.name, f.admin_id, f.max_members,
+                        (SELECT COUNT(*) FROM family_members fm2 WHERE fm2.family_id = fm.family_id) AS member_count
+                 FROM family_members fm
+                 JOIN families f ON f.id = fm.family_id
+                 WHERE fm.user_id = ?
+                 ORDER BY fm.id ASC",
+            )
+            .bind(user_id)
+            .fetch_all(p)
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|r| UserFamilySummary {
+                    family_id: r.get("family_id"),
+                    name: r.get("name"),
+                    role: r.get("role"),
+                    admin_id: r.get("admin_id"),
+                    max_members: r.get("max_members"),
+                    member_count: r.get("member_count"),
+                    joined_at: sq_dt(&r, "joined_at"),
+                })
+                .collect())
+        }
+        DbPool::Postgres(p) => {
+            let rows = sqlx::query(
+                "SELECT fm.family_id, fm.role, fm.joined_at, f.name, f.admin_id, f.max_members,
+                        (SELECT CAST(COUNT(*) AS BIGINT) FROM family_members fm2 WHERE fm2.family_id = fm.family_id) AS member_count
+                 FROM family_members fm
+                 JOIN families f ON f.id = fm.family_id
+                 WHERE fm.user_id = $1
+                 ORDER BY fm.id ASC",
+            )
+            .bind(user_id as i32)
+            .fetch_all(p)
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|r| UserFamilySummary {
+                    family_id: r.get("family_id"),
+                    name: r.get("name"),
+                    role: r.get("role"),
+                    admin_id: pg_i64(&r, "admin_id"),
+                    max_members: pg_i64(&r, "max_members"),
+                    member_count: pg_i64(&r, "member_count"),
+                    joined_at: pg_dt(&r, "joined_at"),
+                })
+                .collect())
+        }
+    }
+}
+
+/// Resolves `user.family_id` and per-family `user.role` based on `preferred_family_id`
+/// (falling back to earliest membership). Preserves global `user.role` only if user belongs to 0 families.
+pub async fn resolve_active_family_and_role(
+    pool: &DbPool,
+    user: &mut UserRow,
+    preferred_family_id: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    if let Some(pref) = preferred_family_id.filter(|s| !s.is_empty()) {
+        if let Some(role) = get_user_membership_role(pool, pref, user.id).await? {
+            user.family_id = Some(pref.to_string());
+            user.role = role;
+            return Ok(());
+        }
+    }
+    if let Some(first_fid) = user.family_id.clone() {
+        if let Some(role) = get_user_membership_role(pool, &first_fid, user.id).await? {
+            user.role = role;
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+pub async fn build_user_response(
+    pool: &DbPool,
+    user: &UserRow,
+) -> Result<UserResponse, sqlx::Error> {
+    let families = list_user_families(pool, user.id).await?;
+    let mut resp = UserResponse::from(user.clone());
+    resp.families = families;
+    resp.max_families = MAX_FAMILIES_PER_USER;
+    Ok(resp)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsertMemberOutcome {
+    Inserted,
+    AlreadyMember(String),
+    FamilyFull,
+    UserLimitReached,
+}
+
+/// Atomically checks both family capacity (`max_members`) and per-user limit (`MAX_FAMILIES_PER_USER = 3`)
+/// inside a transaction before inserting into `family_members`.
+pub async fn insert_family_member_with_limits(
+    pool: &DbPool,
+    family_id: &str,
+    user_id: i64,
+    role: &str,
+    max_members: i64,
+) -> Result<InsertMemberOutcome, sqlx::Error> {
+    let now = Utc::now();
+    match pool {
+        DbPool::Sqlite(p) => {
+            let mut tx = p.begin().await?;
+            let existing_role: Option<String> = sqlx::query_scalar(
+                "SELECT role FROM family_members WHERE family_id = ? AND user_id = ?",
+            )
+            .bind(family_id)
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(r) = existing_role {
+                tx.commit().await?;
+                return Ok(InsertMemberOutcome::AlreadyMember(r));
+            }
+            let fam_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM family_members WHERE family_id = ?")
+                    .bind(family_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if fam_count >= max_members {
+                tx.rollback().await?;
+                return Ok(InsertMemberOutcome::FamilyFull);
+            }
+            let user_fam_count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(DISTINCT family_id) FROM family_members WHERE user_id = ?",
+            )
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if user_fam_count >= MAX_FAMILIES_PER_USER {
+                tx.rollback().await?;
+                return Ok(InsertMemberOutcome::UserLimitReached);
+            }
+            sqlx::query(
+                "INSERT INTO family_members (family_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)",
+            )
+            .bind(family_id)
+            .bind(user_id)
+            .bind(role)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(InsertMemberOutcome::Inserted)
+        }
+        DbPool::Postgres(p) => {
+            let mut tx = p.begin().await?;
+            // Serialize concurrent joins for the same user and same family
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+            let _ = sqlx::query("SELECT id FROM families WHERE id = $1 FOR UPDATE")
+                .bind(family_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let existing_role: Option<String> = sqlx::query_scalar(
+                "SELECT role FROM family_members WHERE family_id = $1 AND user_id = $2",
+            )
+            .bind(family_id)
+            .bind(user_id as i32)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(r) = existing_role {
+                tx.commit().await?;
+                return Ok(InsertMemberOutcome::AlreadyMember(r));
+            }
+            let fam_count: i64 = sqlx::query_scalar(
+                "SELECT CAST(COUNT(*) AS BIGINT) FROM family_members WHERE family_id = $1",
+            )
+            .bind(family_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if fam_count >= max_members {
+                tx.rollback().await?;
+                return Ok(InsertMemberOutcome::FamilyFull);
+            }
+            let user_fam_count: i64 = sqlx::query_scalar(
+                "SELECT CAST(COUNT(DISTINCT family_id) AS BIGINT) FROM family_members WHERE user_id = $1",
+            )
+            .bind(user_id as i32)
+            .fetch_one(&mut *tx)
+            .await?;
+            if user_fam_count >= MAX_FAMILIES_PER_USER {
+                tx.rollback().await?;
+                return Ok(InsertMemberOutcome::UserLimitReached);
+            }
+            sqlx::query(
+                "INSERT INTO family_members (family_id, user_id, role, joined_at) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(family_id)
+            .bind(user_id as i32)
+            .bind(role)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(InsertMemberOutcome::Inserted)
         }
     }
 }

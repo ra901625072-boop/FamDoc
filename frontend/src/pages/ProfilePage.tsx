@@ -39,12 +39,8 @@ export function ProfilePage() {
   const [maxMembers, setMaxMembers] = useState(10);
   const [savingFamily, setSavingFamily] = useState(false);
 
-  const [localSecretCode, setLocalSecretCode] = useState<string | null>(() => {
-    return typeof window !== 'undefined' ? localStorage.getItem('famdoc_family_secret_code') : null;
-  });
-  const [expiresAt, setExpiresAt] = useState<string | null>(() => {
-    return typeof window !== 'undefined' ? localStorage.getItem('famdoc_family_code_expires_at') : null;
-  });
+  const [localSecretCode, setLocalSecretCode] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
 
   const [savingProfile, setSavingProfile] = useState(false);
@@ -53,6 +49,7 @@ export function ProfilePage() {
   const authUser = useAuthStore((s) => s.user);
   const effectiveUser = user || authUser;
   const isAdmin = effectiveUser?.role === 'admin';
+  const activeFamilyId = family?.id ? String(family.id) : (effectiveUser?.family_id ? String(effectiveUser.family_id) : null);
   const effectiveCode = localSecretCode || family?.secret_code || '';
   const pwStrength = evaluatePasswordStrength(newPassword);
 
@@ -61,15 +58,25 @@ export function ProfilePage() {
   }, [effectiveUser]);
 
   useEffect(() => {
+    if (!activeFamilyId) {
+      setLocalSecretCode(null);
+      setExpiresAt(null);
+      return;
+    }
+    setLocalSecretCode(localStorage.getItem(`famdoc_family_secret_code_${activeFamilyId}`));
     if (family) {
       setFamilyName(family.name);
       setMaxMembers(family.max_members);
       if (family.expires_at) {
         setExpiresAt(family.expires_at);
-        localStorage.setItem('famdoc_family_code_expires_at', family.expires_at);
+        localStorage.setItem(`famdoc_family_code_expires_at_${activeFamilyId}`, family.expires_at);
+      } else {
+        setExpiresAt(localStorage.getItem(`famdoc_family_code_expires_at_${activeFamilyId}`));
       }
+    } else {
+      setExpiresAt(localStorage.getItem(`famdoc_family_code_expires_at_${activeFamilyId}`));
     }
-  }, [family]);
+  }, [family, activeFamilyId]);
 
   useEffect(() => {
     if (!expiresAt) {
@@ -89,23 +96,23 @@ export function ProfilePage() {
 
   useEffect(() => {
     const handleCodeUpdate = (e: Event) => {
-      const custom = e as CustomEvent<{ secret_code: string; expires_at?: string } | string>;
+      const custom = e as CustomEvent<{ family_id?: string; secret_code: string; expires_at?: string } | string>;
       if (custom.detail && typeof custom.detail === 'object') {
+        if (custom.detail.family_id && activeFamilyId && custom.detail.family_id !== activeFamilyId) {
+          return;
+        }
         setLocalSecretCode(custom.detail.secret_code);
         if (custom.detail.expires_at) {
           setExpiresAt(custom.detail.expires_at);
-          localStorage.setItem('famdoc_family_code_expires_at', custom.detail.expires_at);
+          if (activeFamilyId) {
+            localStorage.setItem(`famdoc_family_code_expires_at_${activeFamilyId}`, custom.detail.expires_at);
+          }
         }
-      } else if (typeof custom.detail === 'string') {
-        setLocalSecretCode(custom.detail);
-      } else {
-        setLocalSecretCode(localStorage.getItem('famdoc_family_secret_code'));
-        setExpiresAt(localStorage.getItem('famdoc_family_code_expires_at'));
       }
     };
     window.addEventListener('famdoc:secret-code-updated', handleCodeUpdate);
     return () => window.removeEventListener('famdoc:secret-code-updated', handleCodeUpdate);
-  }, []);
+  }, [activeFamilyId]);
 
   useEffect(() => {
     if (searchParams.get('invite') === 'true') {
@@ -189,10 +196,13 @@ export function ProfilePage() {
     try {
       const res = await regenCodeMut.mutateAsync({ name: trimmedName, maxMembers: effectiveMax });
       if (res && res.secret_code) {
-        localStorage.setItem('famdoc_family_secret_code', res.secret_code);
-        setLocalSecretCode(res.secret_code);
+        const fid = res.family_id || activeFamilyId;
         const exp = res.expires_at || new Date(Date.now() + 5 * 60 * 1000).toISOString();
-        localStorage.setItem('famdoc_family_code_expires_at', exp);
+        if (fid) {
+          localStorage.setItem(`famdoc_family_secret_code_${fid}`, res.secret_code);
+          localStorage.setItem(`famdoc_family_code_expires_at_${fid}`, exp);
+        }
+        setLocalSecretCode(res.secret_code);
         setExpiresAt(exp);
         toast.success(`New 5-minute code generated: ${res.secret_code}`);
       }

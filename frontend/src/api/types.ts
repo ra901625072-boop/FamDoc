@@ -1,5 +1,56 @@
 export type UserRole = 'admin' | 'member' | 'guest';
 
+export interface UserFamilySummary {
+  family_id: string;
+  name: string;
+  role: UserRole;
+  admin_id: number;
+  max_members: number;
+  member_count: number;
+  joined_at: string;
+}
+
+export interface FamilyListResponse {
+  active_family_id: string | null;
+  max_families: number;
+  families: UserFamilySummary[];
+}
+
+export interface FamilyJoinResponse {
+  family_id: string;
+  name: string;
+  role: UserRole;
+  max_families: number;
+  families: UserFamilySummary[];
+  user: User;
+}
+
+export interface FamilySwitchResponse {
+  active_family_id: string;
+  role: UserRole;
+  max_families: number;
+  families: UserFamilySummary[];
+  user: User;
+}
+
+export interface FamilyLeaveResponse {
+  left_family_id: string;
+  active_family_id: string | null;
+  max_families: number;
+  families: UserFamilySummary[];
+  user: User;
+}
+
+export interface JoinOtpRequiredData {
+  detail: string;
+  otp_required: true;
+  email: string;
+  family_name: string;
+  already_member: boolean;
+  has_password?: boolean;
+  has_google?: boolean;
+}
+
 export interface User {
   id: number;
   username: string;
@@ -11,6 +62,8 @@ export interface User {
   avatar_url?: string;
   has_password?: boolean;
   has_google?: boolean;
+  families?: UserFamilySummary[];
+  max_families?: number;
 }
 
 export interface AuthResponse {

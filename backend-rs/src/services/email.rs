@@ -12,7 +12,55 @@ pub async fn send_otp_email(
     otp: &str,
 ) -> bool {
     let subject = "Your FamDoc Verification Code";
-    let body = build_otp_html(otp);
+    let body = build_otp_html(
+        otp,
+        "Password Reset Request",
+        "We received a request to reset the password for your family vault account. Use the 6-digit one-time code below to verify your identity:",
+        "If you did not initiate this request, you can safely ignore this email. Your vault password will remain unchanged.",
+    );
+    send_email_with_fallback(cfg, http, to_email, subject, &body, otp, "password_reset").await
+}
+
+/// Send styled HTML OTP email for passwordless family-join verification of an existing account.
+pub async fn send_join_family_otp_email(
+    cfg: &AppConfig,
+    http: &reqwest::Client,
+    to_email: &str,
+    otp: &str,
+    family_name: &str,
+) -> bool {
+    let escaped_family = html_escape(family_name);
+    let subject = format!("Verify your email to join {family_name} on FamDoc");
+    let intro = format!(
+        "Someone entered your email address with a valid invite code to join the <strong>{escaped_family}</strong> family vault on FamDoc. Enter this 6-digit code to confirm it's you — no password needed:"
+    );
+    let body = build_otp_html(
+        otp,
+        "Join Family Vault",
+        &intro,
+        "If you did not try to join this family vault, you can safely ignore this email. Your account and existing families will remain untouched.",
+    );
+    send_email_with_fallback(cfg, http, to_email, &subject, &body, otp, "family_join").await
+}
+
+fn html_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+async fn send_email_with_fallback(
+    cfg: &AppConfig,
+    http: &reqwest::Client,
+    to_email: &str,
+    subject: &str,
+    body: &str,
+    otp: &str,
+    purpose: &str,
+) -> bool {
 
     // 1. Try Resend REST API if configured
     if !cfg.resend_api_key.is_empty() {
@@ -87,7 +135,7 @@ pub async fn send_otp_email(
             })
             .subject(subject)
             .header(ContentType::TEXT_HTML)
-            .body(body.clone())
+            .body(body.to_string())
         {
             Ok(m) => m,
             Err(e) => {
@@ -134,16 +182,18 @@ pub async fn send_otp_email(
 
     // 3. Developer fallback when no email transport is configured
     if cfg.is_development() {
-        tracing::warn!("NO EMAIL DELIVERY CONFIGURED (DEV ONLY). OTP for {to_email}: {otp}");
+        tracing::warn!(
+            "NO EMAIL DELIVERY CONFIGURED (DEV ONLY). {purpose} OTP for {to_email}: {otp}"
+        );
     } else {
         tracing::error!(
-            "NO EMAIL DELIVERY CONFIGURED in production; cannot deliver OTP to {to_email}."
+            "NO EMAIL DELIVERY CONFIGURED in production; cannot deliver {purpose} OTP to {to_email}."
         );
     }
     true
 }
 
-fn build_otp_html(otp: &str) -> String {
+fn build_otp_html(otp: &str, heading: &str, intro_html: &str, footer_note: &str) -> String {
     format!(
         r#"<!DOCTYPE html>
 <html lang="en">
@@ -157,10 +207,10 @@ fn build_otp_html(otp: &str) -> String {
         <div style="display: inline-block; padding: 8px 16px; background-color: #EFF6FF; border-radius: 9999px; margin-bottom: 12px;">
           <span style="font-size: 13px; font-weight: 700; letter-spacing: 1px; color: #1D4ED8; text-transform: uppercase;">FamDoc Keepsake Vault</span>
         </div>
-        <h2 style="color: #1E3A8A; margin: 0; font-size: 22px; font-weight: 800;">Password Reset Request</h2>
+        <h2 style="color: #1E3A8A; margin: 0; font-size: 22px; font-weight: 800;">{heading}</h2>
       </div>
       <p style="font-size: 15px; color: #334155; margin-bottom: 16px;">Hello,</p>
-      <p style="font-size: 15px; color: #334155; margin-bottom: 24px;">We received a request to reset the password for your family vault account. Use the 6-digit one-time code below to verify your identity:</p>
+      <p style="font-size: 15px; color: #334155; margin-bottom: 24px;">{intro_html}</p>
       <div style="text-align: center; margin: 28px 0;">
         <div style="display: inline-block; font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #1D4ED8; background: #EFF6FF; padding: 16px 32px; border-radius: 12px; border: 2px dashed #3B82F6;">
           {otp}
@@ -169,7 +219,7 @@ fn build_otp_html(otp: &str) -> String {
       <div style="background-color: #FEF3C7; border-left: 4px solid #F59E0B; padding: 12px 16px; border-radius: 6px; margin: 24px 0;">
         <p style="color: #92400E; font-size: 13px; font-weight: 600; margin: 0;">This verification code expires in 10 minutes. Never share this code with anyone.</p>
       </div>
-      <p style="font-size: 13px; color: #6B7280; margin-top: 20px;">If you did not initiate this request, you can safely ignore this email. Your vault password will remain unchanged.</p>
+      <p style="font-size: 13px; color: #6B7280; margin-top: 20px;">{footer_note}</p>
       <hr style="border: 0; border-top: 1px solid #E5E7EB; margin: 28px 0 20px 0;" />
       <p style="font-size: 12px; color: #9CA3AF; text-align: center; margin: 0;">FamDoc — Private &amp; Encrypted Family Keepsake Vault</p>
     </div>

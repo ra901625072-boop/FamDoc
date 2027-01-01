@@ -4,9 +4,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import { PanelLeft, PanelLeftClose, Volume2, VolumeX } from 'lucide-react';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { api } from '../../api/client';
-import { useCurrentUser } from '../../api/hooks';
+import { useCurrentUser, useSwitchFamily } from '../../api/hooks';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { useSoundStore } from '../../stores/useSoundStore';
+import { toast } from '../../stores/useToastStore';
 import { playSound } from '../../lib/sound';
 import { SegmentedThemeSelector } from '../common/SegmentedThemeSelector';
 import { ConnectionPill } from '../common/ConnectionPill';
@@ -40,6 +41,7 @@ export function AppLayout() {
   });
   const { logout } = useAuthStore();
   const { data: user } = useCurrentUser();
+  const switchFamilyMut = useSwitchFamily();
   const { theme, toggleTheme } = useThemeStore();
   const { enabled: soundEnabled, volume: soundVolume, setVolume: setSoundVolume, toggleEnabled: toggleSound } = useSoundStore();
   const navigate = useNavigate();
@@ -84,6 +86,21 @@ export function AppLayout() {
 
   const userInitials = user?.username ? user.username.substring(0, 2).toUpperCase() : 'FD';
   const roleTitle = user?.role === 'admin' ? 'Vault Administrator' : 'Family Member';
+  const userFamilies = user?.families ?? [];
+  const maxFamilies = user?.max_families ?? 3;
+  const activeFamilyId = user?.family_id ? String(user.family_id) : '';
+
+  const handleSwitchFamily = async (nextFamilyId: string) => {
+    if (!nextFamilyId || nextFamilyId === activeFamilyId) return;
+    try {
+      const res = await switchFamilyMut.mutateAsync(nextFamilyId);
+      const target = res.families.find((f) => f.family_id === nextFamilyId);
+      toast.success(`Switched to ${target?.name || 'family vault'}.`);
+      setMobileMenuOpen(false);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not switch family vault.');
+    }
+  };
 
   const openProfile = () => {
     playSound('nav');
@@ -216,6 +233,38 @@ export function AppLayout() {
             <i className="fas fa-times mobile-only" aria-hidden="true" />
           </button>
         </div>
+
+        {/* Active Family Vault Switcher */}
+        {!sidebarCollapsed && userFamilies.length > 0 && (
+          <div className="sidebar-family-switcher">
+            <div className="sidebar-family-switcher-header">
+              <span className="drawer-section-label" style={{ margin: 0 }}>ACTIVE FAMILY</span>
+              <span className="sidebar-family-count tabular-nums">
+                {userFamilies.length}/{maxFamilies}
+              </span>
+            </div>
+            {userFamilies.length > 1 ? (
+              <select
+                aria-label="Switch active family vault"
+                className="sidebar-family-select"
+                value={activeFamilyId}
+                disabled={switchFamilyMut.isPending}
+                onChange={(e) => handleSwitchFamily(e.target.value)}
+              >
+                {userFamilies.map((fam) => (
+                  <option key={fam.family_id} value={fam.family_id}>
+                    {fam.name} ({fam.role === 'admin' ? 'Admin' : 'Member'})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="sidebar-family-single" title={userFamilies[0].name}>
+                <i className="fas fa-home" aria-hidden="true" />
+                <span>{userFamilies[0].name}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Navigation Links with Gliding Active Indicator */}
         <div className="sidebar-nav">

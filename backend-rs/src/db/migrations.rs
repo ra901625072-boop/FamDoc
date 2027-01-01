@@ -132,6 +132,7 @@ async fn init_sqlite(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
             client_type VARCHAR(20) NOT NULL DEFAULT 'web',
             token_jti VARCHAR(64),
             user_agent VARCHAR(255),
+            active_family_id VARCHAR(36) REFERENCES families(id) ON DELETE SET NULL,
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             revoked_at DATETIME
@@ -141,6 +142,16 @@ async fn init_sqlite(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
             email VARCHAR(255) NOT NULL,
             otp_code VARCHAR(6),
             otp_code_hash VARCHAR(64),
+            expires_at DATETIME NOT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            is_used BOOLEAN NOT NULL DEFAULT 0
+        )",
+        "CREATE TABLE IF NOT EXISTS family_join_otps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email VARCHAR(255) NOT NULL,
+            family_id VARCHAR(36) NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+            requested_username VARCHAR(50),
+            otp_code_hash VARCHAR(64) NOT NULL,
             expires_at DATETIME NOT NULL,
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             is_used BOOLEAN NOT NULL DEFAULT 0
@@ -164,12 +175,23 @@ async fn init_sqlite(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
         "CREATE INDEX IF NOT EXISTS ix_storage_accounts_user_id ON storage_accounts(user_id)",
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_email ON password_reset_otps(email)",
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_hash ON password_reset_otps(otp_code_hash)",
+        "CREATE INDEX IF NOT EXISTS ix_family_join_otps_lookup ON family_join_otps(email, family_id, is_used)",
         "CREATE INDEX IF NOT EXISTS ix_user_sessions_user_revoked ON user_sessions(user_id, revoked_at)",
     ];
 
     // Run all idempotent DDL statements in a single simple-protocol round-trip (~1s vs ~30s on Neon)
     let batch_sql = stmts.join(";\n");
     sqlx::raw_sql(&batch_sql).execute(pool).await?;
+
+    // Backfill active_family_id on pre-existing SQLite databases
+    let cols: Vec<(i64, String)> = sqlx::query_as("SELECT cid, name FROM pragma_table_info('user_sessions')")
+        .fetch_all(pool)
+        .await?;
+    if !cols.iter().any(|(_, name)| name == "active_family_id") {
+        sqlx::query("ALTER TABLE user_sessions ADD COLUMN active_family_id VARCHAR(36)")
+            .execute(pool)
+            .await?;
+    }
     Ok(())
 }
 
@@ -296,6 +318,7 @@ async fn init_postgres(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             client_type VARCHAR(20) NOT NULL DEFAULT 'web',
             token_jti VARCHAR(64),
             user_agent VARCHAR(255),
+            active_family_id VARCHAR(36) REFERENCES families(id) ON DELETE SET NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             revoked_at TIMESTAMPTZ
@@ -305,6 +328,16 @@ async fn init_postgres(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             email VARCHAR(255) NOT NULL,
             otp_code VARCHAR(6),
             otp_code_hash VARCHAR(64),
+            expires_at TIMESTAMPTZ NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            is_used BOOLEAN NOT NULL DEFAULT false
+        )",
+        "CREATE TABLE IF NOT EXISTS family_join_otps (
+            id SERIAL PRIMARY KEY,
+            email VARCHAR(255) NOT NULL,
+            family_id VARCHAR(36) NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+            requested_username VARCHAR(50),
+            otp_code_hash VARCHAR(64) NOT NULL,
             expires_at TIMESTAMPTZ NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             is_used BOOLEAN NOT NULL DEFAULT false
@@ -328,12 +361,14 @@ async fn init_postgres(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         "CREATE INDEX IF NOT EXISTS ix_storage_accounts_user_id ON storage_accounts(user_id)",
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_email ON password_reset_otps(email)",
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_hash ON password_reset_otps(otp_code_hash)",
+        "CREATE INDEX IF NOT EXISTS ix_family_join_otps_lookup ON family_join_otps(email, family_id, is_used)",
         "CREATE INDEX IF NOT EXISTS ix_user_sessions_user_revoked ON user_sessions(user_id, revoked_at)",
         // Ensure BIGINT on pre-existing PG schemas (idempotent)
         "ALTER TABLE IF EXISTS storage_accounts ALTER COLUMN cached_quota_total TYPE BIGINT",
         "ALTER TABLE IF EXISTS storage_accounts ALTER COLUMN cached_quota_used TYPE BIGINT",
         "ALTER TABLE IF EXISTS families ALTER COLUMN storage_quota_bytes TYPE BIGINT",
         "ALTER TABLE IF EXISTS files ALTER COLUMN size_bytes TYPE BIGINT",
+        "ALTER TABLE IF EXISTS user_sessions ADD COLUMN IF NOT EXISTS active_family_id VARCHAR(36) REFERENCES families(id) ON DELETE SET NULL",
     ];
 
     // Run all idempotent DDL statements in a single simple-protocol round-trip (~1s vs ~30s on Neon)

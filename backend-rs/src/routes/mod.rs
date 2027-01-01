@@ -74,6 +74,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/google/verify", post(auth::google_verify))
         .route("/api/auth/family-login", post(auth::family_login))
         .route(
+            "/api/auth/family-login/verify-otp",
+            post(auth::family_login_verify_otp),
+        )
+        .route(
+            "/api/auth/family-login/resend-otp",
+            post(auth::family_login_resend_otp),
+        )
+        .route(
             "/api/auth/forgot-password/request",
             post(auth::forgot_password_request),
         )
@@ -90,6 +98,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/logout", post(auth::logout))
         // Family
         .route("/api/family/setup", post(family::setup_family))
+        .route("/api/family/list", get(family::list_families))
+        .route("/api/family/join", post(family::join_family_authenticated))
+        .route("/api/family/switch", post(family::switch_family))
+        .route("/api/family/leave", post(family::leave_family))
         .route("/api/family/members", get(family::get_members))
         .route(
             "/api/family/members/{user_id}",

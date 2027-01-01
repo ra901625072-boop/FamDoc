@@ -35,6 +35,7 @@ pub const TABLE_ORDER: &[(&str, &str)] = &[
     ("revoked_tokens", "jti"),
     ("user_sessions", "session_id"),
     ("password_reset_otps", "id"),
+    ("family_join_otps", "id"),
 ];
 
 pub const INT_SEQUENCE_TABLES: &[(&str, &str, &str)] = &[
@@ -45,6 +46,7 @@ pub const INT_SEQUENCE_TABLES: &[(&str, &str, &str)] = &[
     ("storage_accounts", "id", "storage_accounts_id_seq"),
     ("audit_logs", "id", "audit_logs_id_seq"),
     ("password_reset_otps", "id", "password_reset_otps_id_seq"),
+    ("family_join_otps", "id", "family_join_otps_id_seq"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

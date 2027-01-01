@@ -1,21 +1,24 @@
 use crate::crypto::{
-    create_persistent_session_token, hash_family_secret_code_lookup, hash_otp_code, hash_password,
-    verify_otp_code, verify_password,
+    create_persistent_session_token, hash_family_secret_code_lookup, hash_join_otp_code,
+    hash_otp_code, hash_password, verify_join_otp_code, verify_otp_code, verify_password,
 };
-use crate::db::models::{FamilyRow, UserResponse, UserRow};
+use crate::db::models::{FamilyRow, UserResponse, UserRow, MAX_FAMILIES_PER_USER};
 use crate::db::repo::{
-    create_user_session, map_family_pg, map_family_sq, map_user_pg, map_user_sq, pg_dt, pg_i64,
-    revoke_all_user_sessions, revoke_user_session, sq_dt,
+    build_user_response, count_user_families, create_user_session, get_user_membership_role,
+    insert_family_member_with_limits, map_family_pg, map_family_sq, map_user_pg, map_user_sq,
+    pg_dt, pg_i64, resolve_active_family_and_role, revoke_all_user_sessions, revoke_user_session,
+    sq_dt, InsertMemberOutcome,
 };
 use crate::db::DbPool;
 use crate::error::{AppError, AppResult};
 use crate::middleware::auth::{detect_client_type, extract_bearer_token, require_session};
 use crate::middleware::client_ip::ClientIp;
 use crate::routes::family::generate_family_secret_code;
-use crate::services::email::send_otp_email;
+use crate::services::email::{send_join_family_otp_email, send_otp_email};
 use crate::state::AppState;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{Duration, Utc};
 use rand::Rng;
@@ -50,6 +53,19 @@ pub struct FamilyLogin {
     pub email: String,
     pub secret_code: String,
     pub password: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FamilyJoinOtpVerify {
+    pub email: String,
+    pub secret_code: String,
+    pub otp_code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FamilyJoinOtpResend {
+    pub email: String,
+    pub secret_code: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -179,13 +195,17 @@ async fn issue_and_persist_session(
         client_type,
         &jti,
         user_agent,
+        user.family_id.as_deref(),
     )
     .await?;
+
+    let user_resp = build_user_response(&state.db, user).await?;
 
     Ok(json!({
         "access_token": token,
         "token_type": "bearer",
-        "session_id": session_id
+        "session_id": session_id,
+        "user": user_resp
     }))
 }
 
@@ -343,173 +363,6 @@ async fn delete_user_row(pool: &DbPool, user_id: i64) -> Result<(), sqlx::Error>
     Ok(())
 }
 
-/// Atomically moves an authenticated user out of an empty, solo auto-created vault
-/// (admin_id == user_id, 1 member, 0 files incl. trashed, 0 folders incl. trashed,
-/// 0 storage_accounts, 0 shared_links) into `target_family_id` as a `member`.
-/// Returns `Ok(true)` if moved, `Ok(false)` if the existing family has data or other members.
-async fn try_move_empty_solo_family(
-    pool: &DbPool,
-    user_id: i64,
-    old_family_id: &str,
-    target_family_id: &str,
-) -> Result<bool, sqlx::Error> {
-    if old_family_id == target_family_id {
-        return Ok(false);
-    }
-    let now = Utc::now();
-    match pool {
-        DbPool::Sqlite(p) => {
-            let mut tx = p.begin().await?;
-            let admin_id: Option<i64> =
-                sqlx::query_scalar("SELECT admin_id FROM families WHERE id = ?")
-                    .bind(old_family_id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            if admin_id != Some(user_id) {
-                tx.rollback().await?;
-                return Ok(false);
-            }
-            let member_cnt: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM family_members WHERE family_id = ?")
-                    .bind(old_family_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            let file_cnt: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE family_id = ?")
-                    .bind(old_family_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            let folder_cnt: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM folders WHERE family_id = ?")
-                    .bind(old_family_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            let storage_cnt: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM storage_accounts WHERE family_id = ?")
-                    .bind(old_family_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            let link_cnt: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM shared_links WHERE family_id = ?")
-                    .bind(old_family_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            if member_cnt != 1
-                || file_cnt != 0
-                || folder_cnt != 0
-                || storage_cnt != 0
-                || link_cnt != 0
-            {
-                tx.rollback().await?;
-                return Ok(false);
-            }
-            sqlx::query("DELETE FROM audit_logs WHERE family_id = ?")
-                .bind(old_family_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM family_members WHERE family_id = ?")
-                .bind(old_family_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM families WHERE id = ?")
-                .bind(old_family_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("UPDATE users SET role = 'member' WHERE id = ?")
-                .bind(user_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query(
-                "INSERT INTO family_members (family_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-            )
-            .bind(target_family_id)
-            .bind(user_id)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            Ok(true)
-        }
-        DbPool::Postgres(p) => {
-            let mut tx = p.begin().await?;
-            let admin_id: Option<i32> =
-                sqlx::query_scalar("SELECT admin_id FROM families WHERE id = $1 FOR UPDATE")
-                    .bind(old_family_id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            if admin_id.map(i64::from) != Some(user_id) {
-                tx.rollback().await?;
-                return Ok(false);
-            }
-            let member_cnt: i64 = sqlx::query_scalar(
-                "SELECT CAST(COUNT(*) AS BIGINT) FROM family_members WHERE family_id = $1",
-            )
-            .bind(old_family_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let file_cnt: i64 = sqlx::query_scalar(
-                "SELECT CAST(COUNT(*) AS BIGINT) FROM files WHERE family_id = $1",
-            )
-            .bind(old_family_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let folder_cnt: i64 = sqlx::query_scalar(
-                "SELECT CAST(COUNT(*) AS BIGINT) FROM folders WHERE family_id = $1",
-            )
-            .bind(old_family_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let storage_cnt: i64 = sqlx::query_scalar(
-                "SELECT CAST(COUNT(*) AS BIGINT) FROM storage_accounts WHERE family_id = $1",
-            )
-            .bind(old_family_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let link_cnt: i64 = sqlx::query_scalar(
-                "SELECT CAST(COUNT(*) AS BIGINT) FROM shared_links WHERE family_id = $1",
-            )
-            .bind(old_family_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            if member_cnt != 1
-                || file_cnt != 0
-                || folder_cnt != 0
-                || storage_cnt != 0
-                || link_cnt != 0
-            {
-                tx.rollback().await?;
-                return Ok(false);
-            }
-            sqlx::query("DELETE FROM audit_logs WHERE family_id = $1")
-                .bind(old_family_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM family_members WHERE family_id = $1")
-                .bind(old_family_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM families WHERE id = $1")
-                .bind(old_family_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
-                .bind(user_id as i32)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query(
-                "INSERT INTO family_members (family_id, user_id, role, joined_at) VALUES ($1, $2, 'member', $3)",
-            )
-            .bind(target_family_id)
-            .bind(user_id as i32)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            Ok(true)
-        }
-    }
-}
-
 async fn insert_user(
     pool: &DbPool,
     username: &str,
@@ -656,6 +509,13 @@ async fn create_default_family_for_admin(state: &AppState, user: &UserRow) -> Ap
     Ok(fam)
 }
 
+pub async fn find_family_by_secret_code_public(
+    pool: &DbPool,
+    secret_code: &str,
+) -> Result<Option<FamilyRow>, sqlx::Error> {
+    find_family_by_secret_code(pool, secret_code).await
+}
+
 async fn find_family_by_secret_code(
     pool: &DbPool,
     secret_code: &str,
@@ -765,7 +625,8 @@ pub async fn register(
     let fam = create_default_family_for_admin(&state, &user).await?;
     user.family_id = Some(fam.id);
 
-    Ok((StatusCode::CREATED, Json(UserResponse::from(user))))
+    let resp = build_user_response(&state.db, &user).await?;
+    Ok((StatusCode::CREATED, Json(resp)))
 }
 
 pub async fn login(
@@ -777,7 +638,7 @@ pub async fn login(
     check_login_rate_limit(&state, &ip).await?;
     let email = validate_email(&creds.email)?;
 
-    let user = find_user_by_email(&state.db, &email, true)
+    let mut user = find_user_by_email(&state.db, &email, true)
         .await?
         .ok_or_else(|| AppError::UnauthorizedBearer("Incorrect email or password".to_string()))?;
 
@@ -793,6 +654,8 @@ pub async fn login(
             "Incorrect email or password".to_string(),
         ));
     }
+
+    resolve_active_family_and_role(&state.db, &mut user, None).await?;
 
     state
         .rate_limiter
@@ -925,49 +788,35 @@ pub async fn google_verify(
                         return Err(AppError::bad_request("Family secret code has expired."));
                     }
                 }
-                if u.family_id.as_deref() != Some(matched.id.as_str()) {
-                    let count = family_member_count(&state.db, &matched.id).await?;
-                    if count >= matched.max_members {
+                match insert_family_member_with_limits(
+                    &state.db,
+                    &matched.id,
+                    u.id,
+                    "member",
+                    matched.max_members,
+                )
+                .await?
+                {
+                    InsertMemberOutcome::Inserted => {
+                        u.role = "member".to_string();
+                        u.family_id = Some(matched.id.clone());
+                        state.caches.invalidate_family(&matched.id);
+                    }
+                    InsertMemberOutcome::AlreadyMember(role) => {
+                        u.role = role;
+                        u.family_id = Some(matched.id.clone());
+                    }
+                    InsertMemberOutcome::FamilyFull => {
                         return Err(AppError::forbidden("This family vault is full."));
                     }
-                    if is_orphaned_member(&state.db, &u).await? {
-                        match &state.db {
-                            DbPool::Sqlite(p) => {
-                                sqlx::query("UPDATE users SET role = 'member' WHERE id = ?")
-                                    .bind(u.id)
-                                    .execute(p)
-                                    .await?;
-                            }
-                            DbPool::Postgres(p) => {
-                                sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
-                                    .bind(u.id as i32)
-                                    .execute(p)
-                                    .await?;
-                            }
-                        }
-                        insert_family_member(&state.db, &matched.id, u.id, "member").await?;
-                        u.role = "member".to_string();
-                        u.family_id = Some(matched.id.clone());
-                        state.caches.invalidate_family(&matched.id);
-                    } else if let Some(old_fid) = u.family_id.clone() {
-                        let moved =
-                            try_move_empty_solo_family(&state.db, u.id, &old_fid, &matched.id)
-                                .await?;
-                        if !moved {
-                            return Err(AppError::bad_request(
-                                "This Google account already belongs to an active family vault with files or members. Sign in normally to access it.",
-                            ));
-                        }
-                        u.role = "member".to_string();
-                        u.family_id = Some(matched.id.clone());
-                        state.caches.invalidate_family(&old_fid);
-                        state.caches.invalidate_family(&matched.id);
-                    } else {
-                        return Err(AppError::bad_request(
-                            "This Google account is already associated with a family group.",
-                        ));
+                    InsertMemberOutcome::UserLimitReached => {
+                        return Err(AppError::bad_request(format!(
+                            "You can only belong to {MAX_FAMILIES_PER_USER} different families. Leave a family before joining another one."
+                        )));
                     }
                 }
+            } else {
+                resolve_active_family_and_role(&state.db, &mut u, None).await?;
             }
             u
         }
@@ -1038,28 +887,174 @@ pub async fn google_verify(
     Ok(Json(token_res))
 }
 
+async fn issue_join_family_otp(
+    state: &AppState,
+    ip: &str,
+    email_lower: &str,
+    family: &FamilyRow,
+    requested_username: Option<&str>,
+) -> AppResult<()> {
+    let ip_limited = state
+        .rate_limiter
+        .is_rate_limited(&format!("join_otp_req_ip:{ip}"), 5, 600, true)
+        .await;
+    let em_limited = state
+        .rate_limiter
+        .is_rate_limited(&format!("join_otp_req_email:{email_lower}"), 3, 600, true)
+        .await;
+    if ip_limited || em_limited {
+        return Err(AppError::too_many(
+            "Too many verification code requests. Please wait 10 minutes before trying again.",
+        ));
+    }
+
+    let otp = random_otp_6();
+    let otp_hash = hash_join_otp_code(&otp, email_lower, &family.id, &state.config.jwt_secret);
+    let expires_at = Utc::now() + Duration::minutes(10);
+    let now = Utc::now();
+
+    match &state.db {
+        DbPool::Sqlite(p) => {
+            sqlx::query(
+                "UPDATE family_join_otps SET is_used = 1 WHERE LOWER(email) = LOWER(?) AND family_id = ? AND is_used = 0",
+            )
+            .bind(email_lower)
+            .bind(&family.id)
+            .execute(p)
+            .await?;
+            sqlx::query(
+                "INSERT INTO family_join_otps (email, family_id, requested_username, otp_code_hash, expires_at, created_at, is_used)
+                 VALUES (?, ?, ?, ?, ?, ?, 0)",
+            )
+            .bind(email_lower)
+            .bind(&family.id)
+            .bind(requested_username)
+            .bind(&otp_hash)
+            .bind(expires_at)
+            .bind(now)
+            .execute(p)
+            .await?;
+        }
+        DbPool::Postgres(p) => {
+            sqlx::query(
+                "UPDATE family_join_otps SET is_used = true WHERE LOWER(email) = LOWER($1) AND family_id = $2 AND is_used = false",
+            )
+            .bind(email_lower)
+            .bind(&family.id)
+            .execute(p)
+            .await?;
+            sqlx::query(
+                "INSERT INTO family_join_otps (email, family_id, requested_username, otp_code_hash, expires_at, created_at, is_used)
+                 VALUES ($1, $2, $3, $4, $5, $6, false)",
+            )
+            .bind(email_lower)
+            .bind(&family.id)
+            .bind(requested_username)
+            .bind(&otp_hash)
+            .bind(expires_at)
+            .bind(now)
+            .execute(p)
+            .await?;
+        }
+    }
+
+    let cfg = state.config.clone();
+    let http = state.http_client.clone();
+    let to_email = email_lower.to_string();
+    let fam_name = family.name.clone();
+    tokio::spawn(async move {
+        send_join_family_otp_email(&cfg, &http, &to_email, &otp, &fam_name).await;
+    });
+    Ok(())
+}
+
+async fn get_latest_active_join_otp(
+    pool: &DbPool,
+    email_lower: &str,
+    family_id: &str,
+) -> Result<Option<(i64, String)>, sqlx::Error> {
+    let now = Utc::now();
+    match pool {
+        DbPool::Sqlite(p) => {
+            let rows = sqlx::query(
+                "SELECT id, otp_code_hash, expires_at FROM family_join_otps
+                 WHERE LOWER(email) = LOWER(?) AND family_id = ? AND is_used = 0
+                 ORDER BY id DESC LIMIT 10",
+            )
+            .bind(email_lower)
+            .bind(family_id)
+            .fetch_all(p)
+            .await?;
+            for r in rows {
+                if sq_dt(&r, "expires_at") > now {
+                    return Ok(Some((r.get("id"), r.get("otp_code_hash"))));
+                }
+            }
+            Ok(None)
+        }
+        DbPool::Postgres(p) => {
+            let row = sqlx::query(
+                "SELECT id, otp_code_hash FROM family_join_otps
+                 WHERE LOWER(email) = LOWER($1) AND family_id = $2 AND is_used = false AND expires_at > $3
+                 ORDER BY id DESC LIMIT 1",
+            )
+            .bind(email_lower)
+            .bind(family_id)
+            .bind(now)
+            .fetch_optional(p)
+            .await?;
+            Ok(row.map(|r| (pg_i64(&r, "id"), r.get("otp_code_hash"))))
+        }
+    }
+}
+
+async fn consume_join_otps(pool: &DbPool, email_lower: &str, family_id: &str) {
+    match pool {
+        DbPool::Sqlite(p) => {
+            let _ = sqlx::query(
+                "UPDATE family_join_otps SET is_used = 1 WHERE LOWER(email) = LOWER(?) AND family_id = ? AND is_used = 0",
+            )
+            .bind(email_lower)
+            .bind(family_id)
+            .execute(p)
+            .await;
+        }
+        DbPool::Postgres(p) => {
+            let _ = sqlx::query(
+                "UPDATE family_join_otps SET is_used = true WHERE LOWER(email) = LOWER($1) AND family_id = $2 AND is_used = false",
+            )
+            .bind(email_lower)
+            .bind(family_id)
+            .execute(p)
+            .await;
+        }
+    }
+}
+
 pub async fn family_login(
     State(state): State<AppState>,
     headers: HeaderMap,
     ClientIp(ip): ClientIp,
     Json(login_in): Json<FamilyLogin>,
-) -> AppResult<Json<Value>> {
+) -> AppResult<Response> {
     check_login_rate_limit(&state, &ip).await?;
     validate_username(&login_in.username, false)?;
     let email = validate_email(&login_in.email)?;
+    let email_lower = email.to_ascii_lowercase();
     let provided_password = login_in
         .password
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let sc_len = login_in.secret_code.chars().count();
+    let sc_trim = login_in.secret_code.trim();
+    let sc_len = sc_trim.chars().count();
     if !(8..=12).contains(&sc_len) {
         return Err(AppError::UnprocessableEntity(
             "secret_code must be between 8 and 12 characters".to_string(),
         ));
     }
 
-    let matched = find_family_by_secret_code(&state.db, &login_in.secret_code)
+    let matched = find_family_by_secret_code(&state.db, sc_trim)
         .await?
         .ok_or_else(|| {
             AppError::unauthorized("Invalid secret code. Please check with your family admin.")
@@ -1073,133 +1068,109 @@ pub async fn family_login(
         }
     }
 
-    let mut needs_member_insert = true;
     let user = if let Some(mut existing) = find_user_by_email(&state.db, &email, true).await? {
-        if existing.family_id.as_deref() != Some(matched.id.as_str()) {
-            let current_members = family_member_count(&state.db, &matched.id).await?;
-            if current_members >= matched.max_members {
-                return Err(AppError::forbidden(
-                    "This family is full. Contact your family admin.",
-                ));
-            }
-        }
-        if is_orphaned_member(&state.db, &existing).await? {
-            if let Some(pw) = provided_password {
-                if let Some(pw_hash) = existing.password_hash.as_deref() {
-                    if !verify_password(pw, pw_hash) {
-                        return Err(AppError::unauthorized(
-                            "Incorrect password for the existing account. Use Forgot Password if you do not remember it.",
-                        ));
-                    }
-                } else if existing.google_id.is_some() {
-                    return Err(AppError::unauthorized(
-                        "This email uses Google Sign-In. Click 'Join with Google' below to join this family vault.",
-                    ));
-                } else {
-                    validate_password_strength(pw)?;
-                }
-            } else if existing.password_hash.is_some() {
-                return Err(AppError::unauthorized(
-                    "This email already has a FamDoc account. Enter your existing account password to rejoin this family vault.",
-                ));
-            } else if existing.google_id.is_some() {
-                return Err(AppError::unauthorized(
-                    "This email uses Google Sign-In. Click 'Join with Google' below to join this family vault.",
-                ));
-            }
-            if let Some(other) = find_user_by_username(&state.db, &login_in.username).await? {
-                if other.id != existing.id {
-                    if other.role == "member"
-                        && is_orphaned_member(&state.db, &other).await?
-                        && (provided_password.is_some()
-                            || (other.password_hash.is_none() && other.google_id.is_none()))
-                    {
-                        delete_user_row(&state.db, other.id).await?;
-                    } else {
-                        return Err(AppError::bad_request(
-                            "A user with this username is already registered. Please choose a different name.",
-                        ));
-                    }
-                }
-            }
-            let new_hash = match (existing.password_hash.as_deref(), provided_password) {
-                (Some(existing_hash), Some(_)) => Some(existing_hash.to_string()),
-                (None, Some(pw)) => Some(hash_password(pw).map_err(AppError::internal)?),
-                _ => None,
-            };
-            match &state.db {
-                DbPool::Sqlite(p) => {
-                    sqlx::query("UPDATE users SET username = ?, password_hash = ?, role = 'member' WHERE id = ?")
-                        .bind(&login_in.username)
-                        .bind(new_hash.as_deref())
-                        .bind(existing.id)
-                        .execute(p)
-                        .await?;
-                }
-                DbPool::Postgres(p) => {
-                    sqlx::query("UPDATE users SET username = $1, password_hash = $2, role = 'member' WHERE id = $3")
-                        .bind(&login_in.username)
-                        .bind(new_hash.as_deref())
-                        .bind(existing.id as i32)
-                        .execute(p)
-                        .await?;
-                }
-            }
-            existing.username = login_in.username.clone();
-            existing.password_hash = new_hash;
-            existing.role = "member".to_string();
-            existing
-        } else {
-            let Some(pw) = provided_password else {
-                if existing.google_id.is_some() && existing.password_hash.is_none() {
-                    return Err(AppError::unauthorized(
-                        "This email already has a FamDoc account linked with Google Sign-In. Click 'Join with Google' below to join or sign in.",
-                    ));
-                }
-                if existing.password_hash.is_some() {
-                    return Err(AppError::unauthorized(
-                        "This email already has a FamDoc account protected by a password. Enter your existing account password to join, or sign in instead.",
-                    ));
-                }
-                return Err(AppError::unauthorized(
-                    "This email already joined a family vault without a password. Use 'Join with Google' (for Gmail) or reset your password via Forgot Password to sign in.",
-                ));
-            };
+        let existing_role_in_target =
+            get_user_membership_role(&state.db, &matched.id, existing.id).await?;
+        let already_member = existing_role_in_target.is_some();
+
+        if let Some(pw) = provided_password {
+            // Optional password path: still verifies password ownership, adds up to 3 families without deleting existing vaults.
             let Some(pw_hash) = existing.password_hash.as_deref() else {
                 return Err(AppError::unauthorized(
-                    "This email uses Google Sign-In or has no password set yet. Use 'Join with Google' below or reset your password via Forgot Password.",
+                    "This email does not have a password set yet. Leave the password field blank to verify with a 6-digit email code (or use 'Join with Google').",
                 ));
             };
             if !verify_password(pw, pw_hash) {
                 return Err(AppError::unauthorized(
-                    "Incorrect password for the existing account. Use Forgot Password if you do not remember it.",
+                    "Incorrect password for the existing account. Leave it blank to verify with an email code instead.",
                 ));
             }
-            if existing.family_id.as_deref() == Some(matched.id.as_str()) {
-                needs_member_insert = false;
-                existing
-            } else if let Some(old_fid) = existing.family_id.clone() {
-                let moved =
-                    try_move_empty_solo_family(&state.db, existing.id, &old_fid, &matched.id)
-                        .await?;
-                if !moved {
-                    return Err(AppError::bad_request(
-                        "This account already belongs to an active family vault with files or members. Sign in normally to access it.",
+            match insert_family_member_with_limits(
+                &state.db,
+                &matched.id,
+                existing.id,
+                "member",
+                matched.max_members,
+            )
+            .await?
+            {
+                InsertMemberOutcome::Inserted => {
+                    existing.role = "member".to_string();
+                    existing.family_id = Some(matched.id.clone());
+                    state.caches.invalidate_family(&matched.id);
+                }
+                InsertMemberOutcome::AlreadyMember(role) => {
+                    existing.role = role;
+                    existing.family_id = Some(matched.id.clone());
+                }
+                InsertMemberOutcome::FamilyFull => {
+                    return Err(AppError::forbidden(
+                        "This family is full. Contact your family admin.",
                     ));
                 }
-                needs_member_insert = false;
-                existing.role = "member".to_string();
-                existing.family_id = Some(matched.id.clone());
-                state.caches.invalidate_family(&old_fid);
-                state.caches.invalidate_family(&matched.id);
-                existing
-            } else {
-                return Err(AppError::bad_request(
-                    "This account is already associated with a family group.",
-                ));
+                InsertMemberOutcome::UserLimitReached => {
+                    return Err(AppError::bad_request(format!(
+                        "You can only belong to {MAX_FAMILIES_PER_USER} different families. Leave a family before joining another one."
+                    )));
+                }
             }
+            existing
+        } else {
+            // Passwordless join for an already-registered email:
+            // Check capacity & 3-family cap up front, then send a 6-digit OTP to prove email ownership
+            // and prevent account takeover of the user's other family vaults.
+            if !already_member {
+                let current_members = family_member_count(&state.db, &matched.id).await?;
+                if current_members >= matched.max_members {
+                    return Err(AppError::forbidden(
+                        "This family is full. Contact your family admin.",
+                    ));
+                }
+                let joined_count = count_user_families(&state.db, existing.id).await?;
+                if joined_count >= MAX_FAMILIES_PER_USER {
+                    return Err(AppError::bad_request(format!(
+                        "You can only belong to {MAX_FAMILIES_PER_USER} different families. Sign in and leave a family before joining another one."
+                    )));
+                }
+            }
+
+            issue_join_family_otp(
+                &state,
+                &ip,
+                &email_lower,
+                &matched,
+                Some(login_in.username.trim()),
+            )
+            .await?;
+
+            let detail = if already_member {
+                format!(
+                    "We sent a 6-digit verification code to {}. Enter it below to open {} without a password.",
+                    email_lower, matched.name
+                )
+            } else {
+                format!(
+                    "We sent a 6-digit verification code to {}. Enter it below to join {} without a password.",
+                    email_lower, matched.name
+                )
+            };
+
+            return Ok((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({
+                    "detail": detail,
+                    "otp_required": true,
+                    "email": email_lower,
+                    "family_name": matched.name,
+                    "already_member": already_member,
+                    "has_password": existing.password_hash.is_some(),
+                    "has_google": existing.google_id.is_some()
+                })),
+            )
+                .into_response());
         }
     } else {
+        // Brand-new email: join immediately with no password required.
         let current_members = family_member_count(&state.db, &matched.id).await?;
         if current_members >= matched.max_members {
             return Err(AppError::forbidden(
@@ -1222,7 +1193,7 @@ pub async fn family_login(
             Some(pw) => Some(hash_password(pw).map_err(AppError::internal)?),
             None => None,
         };
-        insert_user(
+        let mut created = insert_user(
             &state.db,
             &login_in.username,
             &email,
@@ -1230,20 +1201,218 @@ pub async fn family_login(
             "member",
             None,
         )
+        .await?;
+        match insert_family_member_with_limits(
+            &state.db,
+            &matched.id,
+            created.id,
+            "member",
+            matched.max_members,
+        )
         .await?
+        {
+            InsertMemberOutcome::Inserted | InsertMemberOutcome::AlreadyMember(_) => {
+                created.family_id = Some(matched.id.clone());
+                created.role = "member".to_string();
+                state.caches.invalidate_family(&matched.id);
+            }
+            InsertMemberOutcome::FamilyFull => {
+                let _ = delete_user_row(&state.db, created.id).await;
+                return Err(AppError::forbidden(
+                    "This family is full. Contact your family admin.",
+                ));
+            }
+            InsertMemberOutcome::UserLimitReached => {
+                let _ = delete_user_row(&state.db, created.id).await;
+                return Err(AppError::bad_request(format!(
+                    "You can only belong to {MAX_FAMILIES_PER_USER} different families. Leave a family before joining another one."
+                )));
+            }
+        }
+        created
     };
 
-    if needs_member_insert {
-        insert_family_member(&state.db, &matched.id, user.id, "member").await?;
-        state.caches.invalidate_family(&matched.id);
-    }
     state
         .rate_limiter
         .reset_key(&format!("auth_login:{ip}"))
         .await;
     let client_type = detect_client_type(&headers);
     let token_res = issue_and_persist_session(&state, &user, client_type, &headers).await?;
+    Ok((StatusCode::OK, Json(token_res)).into_response())
+}
+
+pub async fn family_login_verify_otp(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<FamilyJoinOtpVerify>,
+) -> AppResult<Json<Value>> {
+    let email = validate_email(&body.email)?;
+    let email_lower = email.to_ascii_lowercase();
+    if body.otp_code.len() != 6 || !body.otp_code.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::UnprocessableEntity(
+            "otp_code must be exactly 6 digits".to_string(),
+        ));
+    }
+    let sc_trim = body.secret_code.trim();
+    let sc_len = sc_trim.chars().count();
+    if !(8..=12).contains(&sc_len) {
+        return Err(AppError::UnprocessableEntity(
+            "secret_code must be between 8 and 12 characters".to_string(),
+        ));
+    }
+
+    let ip_lim = state
+        .rate_limiter
+        .is_rate_limited(&format!("join_otp_ver_ip:{ip}"), 10, 600, true)
+        .await;
+    let em_lim = state
+        .rate_limiter
+        .is_rate_limited(&format!("join_otp_ver_email:{email_lower}"), 5, 600, true)
+        .await;
+    if ip_lim || em_lim {
+        return Err(AppError::too_many(
+            "Too many verification attempts. Please try again in 10 minutes.",
+        ));
+    }
+
+    let matched = find_family_by_secret_code(&state.db, sc_trim)
+        .await?
+        .ok_or_else(|| {
+            AppError::unauthorized("Invalid secret code. Please check with your family admin.")
+        })?;
+    if let Some(exp) = matched.expires_at {
+        if exp < Utc::now() {
+            return Err(AppError::unauthorized(
+                "This family code has expired. Ask your admin to generate a new one.",
+            ));
+        }
+    }
+
+    let Some((_, otp_hash)) =
+        get_latest_active_join_otp(&state.db, &email_lower, &matched.id).await?
+    else {
+        return Err(AppError::bad_request(
+            "Invalid or expired verification code.",
+        ));
+    };
+
+    if !verify_join_otp_code(
+        &body.otp_code,
+        &email_lower,
+        &matched.id,
+        &otp_hash,
+        &state.config.jwt_secret,
+    ) {
+        return Err(AppError::bad_request(
+            "Invalid or expired verification code.",
+        ));
+    }
+
+    let mut user = find_user_by_email(&state.db, &email, true)
+        .await?
+        .ok_or_else(|| AppError::not_found("User account not found."))?;
+
+    match insert_family_member_with_limits(
+        &state.db,
+        &matched.id,
+        user.id,
+        "member",
+        matched.max_members,
+    )
+    .await?
+    {
+        InsertMemberOutcome::Inserted => {
+            user.family_id = Some(matched.id.clone());
+            user.role = "member".to_string();
+            state.caches.invalidate_family(&matched.id);
+        }
+        InsertMemberOutcome::AlreadyMember(role) => {
+            user.family_id = Some(matched.id.clone());
+            user.role = role;
+        }
+        InsertMemberOutcome::FamilyFull => {
+            return Err(AppError::forbidden(
+                "This family is full. Contact your family admin.",
+            ));
+        }
+        InsertMemberOutcome::UserLimitReached => {
+            return Err(AppError::bad_request(format!(
+                "You can only belong to {MAX_FAMILIES_PER_USER} different families. Leave a family before joining another one."
+            )));
+        }
+    }
+
+    consume_join_otps(&state.db, &email_lower, &matched.id).await;
+    state
+        .rate_limiter
+        .reset_key(&format!("auth_login:{ip}"))
+        .await;
+    state
+        .rate_limiter
+        .reset_key(&format!("join_otp_ver_email:{email_lower}"))
+        .await;
+
+    let client_type = detect_client_type(&headers);
+    let token_res = issue_and_persist_session(&state, &user, client_type, &headers).await?;
     Ok(Json(token_res))
+}
+
+pub async fn family_login_resend_otp(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<FamilyJoinOtpResend>,
+) -> AppResult<Json<Value>> {
+    let email = validate_email(&body.email)?;
+    let email_lower = email.to_ascii_lowercase();
+    let sc_trim = body.secret_code.trim();
+    let sc_len = sc_trim.chars().count();
+    if !(8..=12).contains(&sc_len) {
+        return Err(AppError::UnprocessableEntity(
+            "secret_code must be between 8 and 12 characters".to_string(),
+        ));
+    }
+
+    let matched = find_family_by_secret_code(&state.db, sc_trim)
+        .await?
+        .ok_or_else(|| {
+            AppError::unauthorized("Invalid secret code. Please check with your family admin.")
+        })?;
+    if let Some(exp) = matched.expires_at {
+        if exp < Utc::now() {
+            return Err(AppError::unauthorized(
+                "This family code has expired. Ask your admin to generate a new one.",
+            ));
+        }
+    }
+
+    let existing = find_user_by_email(&state.db, &email, true)
+        .await?
+        .ok_or_else(|| AppError::bad_request("No registered account found for that email."))?;
+    let already_member = get_user_membership_role(&state.db, &matched.id, existing.id)
+        .await?
+        .is_some();
+
+    if !already_member {
+        let current_members = family_member_count(&state.db, &matched.id).await?;
+        if current_members >= matched.max_members {
+            return Err(AppError::forbidden(
+                "This family is full. Contact your family admin.",
+            ));
+        }
+        if count_user_families(&state.db, existing.id).await? >= MAX_FAMILIES_PER_USER {
+            return Err(AppError::bad_request(format!(
+                "You can only belong to {MAX_FAMILIES_PER_USER} different families. Leave a family before joining another one."
+            )));
+        }
+    }
+
+    issue_join_family_otp(&state, &ip, &email_lower, &matched, None).await?;
+    Ok(Json(json!({
+        "message": format!("A fresh 6-digit verification code was sent to {email_lower}."),
+        "email": email_lower,
+        "family_name": matched.name
+    })))
 }
 
 pub async fn forgot_password_request(
@@ -1526,7 +1695,8 @@ pub async fn get_me(
     headers: HeaderMap,
 ) -> AppResult<Json<UserResponse>> {
     let user = require_session(&state, &headers).await?;
-    Ok(Json(UserResponse::from(user)))
+    let resp = build_user_response(&state.db, &user).await?;
+    Ok(Json(resp))
 }
 
 pub async fn update_profile(
@@ -1584,7 +1754,8 @@ pub async fn update_profile(
         user.password_hash = Some(hashed);
     }
 
-    Ok(Json(UserResponse::from(user)))
+    let resp = build_user_response(&state.db, &user).await?;
+    Ok(Json(resp))
 }
 
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Json<Value>> {

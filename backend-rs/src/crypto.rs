@@ -179,6 +179,32 @@ pub fn hash_otp_code(otp: &str, jwt_secret: &str) -> String {
     sha256_hex(&format!("{}:{}", otp.trim(), jwt_secret))
 }
 
+/// Join-family OTP hash scoped to `(email, family_id)` so codes cannot be replayed across families or password reset.
+pub fn hash_join_otp_code(otp: &str, email: &str, family_id: &str, jwt_secret: &str) -> String {
+    sha256_hex(&format!(
+        "join_family:{}:{}:{}:{}",
+        otp.trim(),
+        email.trim().to_ascii_lowercase(),
+        family_id.trim(),
+        jwt_secret
+    ))
+}
+
+/// Verify join-family OTP hash using constant-time comparison.
+pub fn verify_join_otp_code(
+    input_otp: &str,
+    email: &str,
+    family_id: &str,
+    otp_code_hash: &str,
+    jwt_secret: &str,
+) -> bool {
+    if input_otp.is_empty() || otp_code_hash.is_empty() {
+        return false;
+    }
+    let expected = hash_join_otp_code(input_otp, email, family_id, jwt_secret);
+    constant_time_eq(otp_code_hash, &expected)
+}
+
 /// Constant-time comparison of two UTF-8 strings.
 pub fn constant_time_eq(a: &str, b: &str) -> bool {
     a.as_bytes().ct_eq(b.as_bytes()).unwrap_u8() == 1
@@ -222,6 +248,8 @@ pub struct JwtClaims {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub family_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub jti: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sid: Option<String>,
@@ -250,6 +278,7 @@ pub fn create_session_token(
         client_type: Some(client_type.to_string()),
         scope: Some("session".to_string()),
         file_id: None,
+        family_id: None,
         jti: Some(jti.clone()),
         sid: None,
         exp,
@@ -287,6 +316,7 @@ pub fn create_persistent_session_token(
         client_type: Some(client_type.to_string()),
         scope: Some("session".to_string()),
         file_id: None,
+        family_id: None,
         jti: Some(jti.clone()),
         sid: Some(sid.clone()),
         exp,
@@ -307,6 +337,16 @@ pub fn create_file_access_token(
     file_id: i64,
     user_id: i64,
 ) -> Result<String, String> {
+    create_file_access_token_scoped(jwt_secret, algorithm, file_id, user_id, None)
+}
+
+pub fn create_file_access_token_scoped(
+    jwt_secret: &str,
+    algorithm: &str,
+    file_id: i64,
+    user_id: i64,
+    family_id: Option<&str>,
+) -> Result<String, String> {
     let alg = parse_algorithm(algorithm)?;
     let exp = (Utc::now() + Duration::hours(2)).timestamp() as usize;
     let claims = JwtClaims {
@@ -317,6 +357,7 @@ pub fn create_file_access_token(
         client_type: None,
         scope: Some("file_preview".to_string()),
         file_id: Some(file_id),
+        family_id: family_id.map(|s| s.to_string()),
         jti: Some(uuid::Uuid::new_v4().to_string()),
         sid: None,
         exp,

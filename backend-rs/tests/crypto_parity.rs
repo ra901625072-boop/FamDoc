@@ -172,7 +172,7 @@ async fn health_cors_and_idempotent_sqlite_schema() {
     init_schema(&pool).await.unwrap();
     init_schema(&pool).await.unwrap();
 
-    // Verify all 11 tables exist
+    // Verify all 12 tables exist
     let DbPool::Sqlite(ref sq) = pool else {
         panic!("expected sqlite")
     };
@@ -187,6 +187,7 @@ async fn health_cors_and_idempotent_sqlite_schema() {
         vec![
             "audit_logs",
             "families",
+            "family_join_otps",
             "family_members",
             "files",
             "folders",

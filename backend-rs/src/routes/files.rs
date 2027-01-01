@@ -1,4 +1,4 @@
-use crate::crypto::create_file_access_token;
+use crate::crypto::create_file_access_token_scoped;
 use crate::db::models::FileRow;
 use crate::db::repo::{
     family_used_bytes, get_family_by_id, get_file_for_family, get_folder_for_family,
@@ -84,11 +84,13 @@ pub fn attach_preview_tokens(state: &AppState, raw_items: &Value, user_id: i64) 
         .map(|item| {
             let mut obj = item.clone();
             if let Some(fid) = obj.get("id").and_then(|v| v.as_i64()) {
-                let tok = create_file_access_token(
+                let fam_id = obj.get("family_id").and_then(|v| v.as_str());
+                let tok = create_file_access_token_scoped(
                     &state.config.jwt_secret,
                     &state.config.jwt_algorithm,
                     fid,
                     user_id,
+                    fam_id,
                 )
                 .ok();
                 if let Some(m) = obj.as_object_mut() {
@@ -586,11 +588,12 @@ pub async fn upload_file(
     .await;
     state.caches.invalidate_family(family_id);
 
-    let tok = create_file_access_token(
+    let tok = create_file_access_token_scoped(
         &state.config.jwt_secret,
         &state.config.jwt_algorithm,
         db_file.id,
         user.id,
+        Some(family_id),
     )
     .ok();
     Ok((
@@ -747,11 +750,12 @@ pub async fn complete_direct_upload(
     .await;
     state.caches.invalidate_family(family_id);
 
-    let tok = create_file_access_token(
+    let tok = create_file_access_token_scoped(
         &state.config.jwt_secret,
         &state.config.jwt_algorithm,
         db_file.id,
         user.id,
+        Some(family_id),
     )
     .ok();
     Ok((
@@ -774,11 +778,12 @@ pub async fn get_preview_token(
         .await?
         .ok_or_else(|| AppError::not_found("File not found"))?;
 
-    let token = create_file_access_token(
+    let token = create_file_access_token_scoped(
         &state.config.jwt_secret,
         &state.config.jwt_algorithm,
         file.id,
         user.id,
+        Some(family_id),
     )
     .map_err(AppError::internal)?;
     Ok(Json(json!({ "token": token })))
@@ -1189,11 +1194,12 @@ pub async fn rename_file(
     .await;
     state.caches.invalidate_family(family_id);
 
-    let tok = create_file_access_token(
+    let tok = create_file_access_token_scoped(
         &state.config.jwt_secret,
         &state.config.jwt_algorithm,
         file.id,
         user.id,
+        Some(family_id),
     )
     .ok();
     Ok(Json(serialize_file_value(&file, false, tok)))
@@ -1376,11 +1382,12 @@ pub async fn move_file(
     .await;
     state.caches.invalidate_family(family_id);
 
-    let tok = create_file_access_token(
+    let tok = create_file_access_token_scoped(
         &state.config.jwt_secret,
         &state.config.jwt_algorithm,
         file.id,
         user.id,
+        Some(family_id),
     )
     .ok();
     Ok(Json(serialize_file_value(&file, false, tok)))

@@ -124,3 +124,27 @@
     display: none !important;
   }
 }
+
+.family-membership-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.85rem;
+}
+
+.family-membership-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-paper);
+  background: var(--surface-paper-tint);
+  transition: border-color var(--motion-duration-fast) ease, box-shadow var(--motion-duration-fast) ease;
+}
+
+.family-membership-card.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-container);
+  box-shadow: var(--shadow-xs);
+}

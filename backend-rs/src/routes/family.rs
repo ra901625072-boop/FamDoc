@@ -1,12 +1,18 @@
 use crate::crypto::{hash_family_secret_code_lookup, hash_password};
+use crate::db::models::MAX_FAMILIES_PER_USER;
 use crate::db::repo::{
-    compute_family_storage_summary, get_family_by_id, get_user_by_id, list_storage_accounts,
-    map_family_pg, map_family_sq, pg_dt, pg_i64, revoke_all_user_sessions, sq_dt,
+    build_user_response, compute_family_storage_summary, count_user_families, get_family_by_id,
+    get_user_by_id, get_user_membership_role, insert_family_member_with_limits,
+    list_storage_accounts, list_user_families, map_family_pg, map_family_sq, pg_dt, pg_i64,
+    resolve_active_family_and_role, revoke_all_user_sessions, set_session_active_family, sq_dt,
+    InsertMemberOutcome,
 };
 use crate::db::DbPool;
 use crate::error::{AppError, AppResult};
-use crate::middleware::auth::{require_admin, require_session};
-use crate::routes::auth::{family_member_count, insert_family_member};
+use crate::middleware::auth::{extract_bearer_token, require_admin, require_session};
+use crate::routes::auth::{
+    family_member_count, find_family_by_secret_code_public, insert_family_member,
+};
 use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -22,6 +28,21 @@ use std::collections::HashMap;
 pub struct FamilySetup {
     pub name: String,
     pub max_members: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FamilyJoinRequest {
+    pub secret_code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FamilySwitchRequest {
+    pub family_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FamilyLeaveRequest {
+    pub family_id: Option<String>,
 }
 
 pub fn generate_family_secret_code(family_name: &str, max_members: i64) -> String {
@@ -349,13 +370,170 @@ pub async fn remove_member(
     let target_user = get_user_by_id(&state.db, target_user_id).await?;
     let target_email = target_user.as_ref().map(|u| u.email.clone());
 
-    // 1. Clean up or migrate storage accounts belonging to this member
+    // 1. Clean up or migrate storage accounts belonging to this member ONLY in this family
+    cleanup_member_storage_accounts(
+        &state,
+        family_id,
+        target_user_id,
+        target_email.as_deref(),
+    )
+    .await?;
+
+    // 2. Remove membership from THIS family only
+    match &state.db {
+        DbPool::Sqlite(p) => {
+            sqlx::query("DELETE FROM family_members WHERE user_id = ? AND family_id = ?")
+                .bind(target_user_id)
+                .bind(family_id)
+                .execute(p)
+                .await?;
+        }
+        DbPool::Postgres(p) => {
+            sqlx::query("DELETE FROM family_members WHERE user_id = $1 AND family_id = $2")
+                .bind(target_user_id as i32)
+                .bind(family_id)
+                .execute(p)
+                .await?;
+        }
+    }
+    state.caches.invalidate_family(family_id);
+
+    // 3. If the user still belongs to other families (or administers one), keep their account intact!
+    let remaining_memberships = count_user_families(&state.db, target_user_id).await?;
+    let remaining_admin_count: i64 = match &state.db {
+        DbPool::Sqlite(p) => {
+            sqlx::query_scalar("SELECT COUNT(*) FROM families WHERE admin_id = ?")
+                .bind(target_user_id)
+                .fetch_one(p)
+                .await?
+        }
+        DbPool::Postgres(p) => {
+            sqlx::query_scalar("SELECT CAST(COUNT(*) AS BIGINT) FROM families WHERE admin_id = $1")
+                .bind(target_user_id as i32)
+                .fetch_one(p)
+                .await?
+        }
+    };
+
+    if remaining_memberships > 0 || remaining_admin_count > 0 {
+        let next_fam = list_user_families(&state.db, target_user_id)
+            .await?
+            .into_iter()
+            .next()
+            .map(|f| f.family_id);
+        repoint_user_sessions_from_family(&state.db, target_user_id, family_id, next_fam.as_deref())
+            .await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
+
+    // 4. Last family removed: revoke ALL persistent sessions + legacy web/mobile JTIs
+    let _ = revoke_all_user_sessions(&state.db, target_user_id).await;
+    if let Some(ref tu) = target_user {
+        for jti in [
+            tu.current_token_jti.as_deref(),
+            tu.mobile_token_jti.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            match &state.db {
+                DbPool::Sqlite(p) => {
+                    let _ = sqlx::query("INSERT OR IGNORE INTO revoked_tokens (jti) VALUES (?)")
+                        .bind(jti)
+                        .execute(p)
+                        .await;
+                }
+                DbPool::Postgres(p) => {
+                    let _ = sqlx::query(
+                        "INSERT INTO revoked_tokens (jti) VALUES ($1) ON CONFLICT (jti) DO NOTHING",
+                    )
+                    .bind(jti)
+                    .execute(p)
+                    .await;
+                }
+            }
+        }
+    }
+
+    // 5. Delete OTPs, preserve files/shared_links/audit_logs (NULL FK), delete user record
+    match &state.db {
+        DbPool::Sqlite(p) => {
+            if let Some(ref em) = target_email {
+                sqlx::query("DELETE FROM password_reset_otps WHERE email = ?")
+                    .bind(em)
+                    .execute(p)
+                    .await?;
+                sqlx::query("DELETE FROM family_join_otps WHERE LOWER(email) = LOWER(?)")
+                    .bind(em)
+                    .execute(p)
+                    .await?;
+            }
+            sqlx::query("UPDATE files SET uploader_id = NULL WHERE uploader_id = ?")
+                .bind(target_user_id)
+                .execute(p)
+                .await?;
+            sqlx::query("UPDATE shared_links SET created_by = NULL WHERE created_by = ?")
+                .bind(target_user_id)
+                .execute(p)
+                .await?;
+            sqlx::query("UPDATE audit_logs SET user_id = NULL WHERE user_id = ?")
+                .bind(target_user_id)
+                .execute(p)
+                .await?;
+            sqlx::query("DELETE FROM users WHERE id = ?")
+                .bind(target_user_id)
+                .execute(p)
+                .await?;
+        }
+        DbPool::Postgres(p) => {
+            if let Some(ref em) = target_email {
+                sqlx::query("DELETE FROM password_reset_otps WHERE email = $1")
+                    .bind(em)
+                    .execute(p)
+                    .await?;
+                sqlx::query("DELETE FROM family_join_otps WHERE LOWER(email) = LOWER($1)")
+                    .bind(em)
+                    .execute(p)
+                    .await?;
+            }
+            sqlx::query("UPDATE files SET uploader_id = NULL WHERE uploader_id = $1")
+                .bind(target_user_id as i32)
+                .execute(p)
+                .await?;
+            sqlx::query("UPDATE shared_links SET created_by = NULL WHERE created_by = $1")
+                .bind(target_user_id as i32)
+                .execute(p)
+                .await?;
+            sqlx::query("UPDATE audit_logs SET user_id = NULL WHERE user_id = $1")
+                .bind(target_user_id as i32)
+                .execute(p)
+                .await?;
+            sqlx::query("DELETE FROM users WHERE id = $1")
+                .bind(target_user_id as i32)
+                .execute(p)
+                .await?;
+        }
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn cleanup_member_storage_accounts(
+    state: &AppState,
+    family_id: &str,
+    target_user_id: i64,
+    target_email: Option<&str>,
+) -> AppResult<()> {
     let accounts = list_storage_accounts(&state.db, family_id, false).await?;
     for sa in accounts {
         let is_owned = sa.user_id == Some(target_user_id)
             || (sa.email.is_some()
                 && target_email.is_some()
-                && sa.email.as_deref() == target_email.as_deref());
+                && sa
+                    .email
+                    .as_deref()
+                    .zip(target_email)
+                    .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)));
         if !is_owned {
             continue;
         }
@@ -377,7 +555,6 @@ pub async fn remove_member(
         };
         if file_count > 0 {
             state.storage.migrate_account_files(&state.db, sa.id).await;
-            // Fallback unlink any remaining
             match &state.db {
                 DbPool::Sqlite(p) => {
                     let _ = sqlx::query(
@@ -412,99 +589,326 @@ pub async fn remove_member(
             }
         }
     }
+    Ok(())
+}
 
-    // 2. Revoke ALL persistent sessions + legacy web/mobile JTIs
-    let _ = revoke_all_user_sessions(&state.db, target_user_id).await;
-    if let Some(ref tu) = target_user {
-        for jti in [
-            tu.current_token_jti.as_deref(),
-            tu.mobile_token_jti.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            match &state.db {
-                DbPool::Sqlite(p) => {
-                    let _ = sqlx::query("INSERT OR IGNORE INTO revoked_tokens (jti) VALUES (?)")
-                        .bind(jti)
-                        .execute(p)
-                        .await;
-                }
-                DbPool::Postgres(p) => {
-                    let _ = sqlx::query(
-                        "INSERT INTO revoked_tokens (jti) VALUES ($1) ON CONFLICT (jti) DO NOTHING",
-                    )
-                    .bind(jti)
-                    .execute(p)
-                    .await;
-                }
-            }
-        }
-    }
-
-    // 3–8. Delete OTPs, preserve files/shared_links/audit_logs (NULL FK), delete membership & user
-    match &state.db {
+async fn repoint_user_sessions_from_family(
+    pool: &DbPool,
+    user_id: i64,
+    removed_family_id: &str,
+    next_family_id: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    match pool {
         DbPool::Sqlite(p) => {
-            if let Some(ref em) = target_email {
-                sqlx::query("DELETE FROM password_reset_otps WHERE email = ?")
-                    .bind(em)
-                    .execute(p)
-                    .await?;
-            }
-            sqlx::query("UPDATE files SET uploader_id = NULL WHERE uploader_id = ?")
-                .bind(target_user_id)
-                .execute(p)
-                .await?;
-            sqlx::query("UPDATE shared_links SET created_by = NULL WHERE created_by = ?")
-                .bind(target_user_id)
-                .execute(p)
-                .await?;
-            sqlx::query("UPDATE audit_logs SET user_id = NULL WHERE user_id = ?")
-                .bind(target_user_id)
-                .execute(p)
-                .await?;
-            sqlx::query("DELETE FROM family_members WHERE user_id = ? AND family_id = ?")
-                .bind(target_user_id)
-                .bind(family_id)
-                .execute(p)
-                .await?;
-            sqlx::query("DELETE FROM users WHERE id = ?")
-                .bind(target_user_id)
-                .execute(p)
-                .await?;
+            sqlx::query(
+                "UPDATE user_sessions SET active_family_id = ? WHERE user_id = ? AND active_family_id = ?",
+            )
+            .bind(next_family_id)
+            .bind(user_id)
+            .bind(removed_family_id)
+            .execute(p)
+            .await?;
         }
         DbPool::Postgres(p) => {
-            if let Some(ref em) = target_email {
-                sqlx::query("DELETE FROM password_reset_otps WHERE email = $1")
-                    .bind(em)
-                    .execute(p)
-                    .await?;
-            }
-            sqlx::query("UPDATE files SET uploader_id = NULL WHERE uploader_id = $1")
-                .bind(target_user_id as i32)
-                .execute(p)
-                .await?;
-            sqlx::query("UPDATE shared_links SET created_by = NULL WHERE created_by = $1")
-                .bind(target_user_id as i32)
-                .execute(p)
-                .await?;
-            sqlx::query("UPDATE audit_logs SET user_id = NULL WHERE user_id = $1")
-                .bind(target_user_id as i32)
-                .execute(p)
-                .await?;
-            sqlx::query("DELETE FROM family_members WHERE user_id = $1 AND family_id = $2")
-                .bind(target_user_id as i32)
-                .bind(family_id)
-                .execute(p)
-                .await?;
-            sqlx::query("DELETE FROM users WHERE id = $1")
-                .bind(target_user_id as i32)
-                .execute(p)
-                .await?;
+            sqlx::query(
+                "UPDATE user_sessions SET active_family_id = $1 WHERE user_id = $2 AND active_family_id = $3",
+            )
+            .bind(next_family_id)
+            .bind(user_id as i32)
+            .bind(removed_family_id)
+            .execute(p)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+fn extract_session_id(state: &AppState, headers: &HeaderMap) -> Option<String> {
+    let tok = extract_bearer_token(headers)?;
+    let claims =
+        crate::crypto::decode_token(&tok, &state.config.jwt_secret, &state.config.jwt_algorithm)
+            .ok()?;
+    claims.sid
+}
+
+pub async fn list_families(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> AppResult<Json<Value>> {
+    let user = require_session(&state, &headers).await?;
+    let families = list_user_families(&state.db, user.id).await?;
+    Ok(Json(json!({
+        "active_family_id": user.family_id,
+        "max_families": MAX_FAMILIES_PER_USER,
+        "families": families,
+    })))
+}
+
+pub async fn join_family_authenticated(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<FamilyJoinRequest>,
+) -> AppResult<Json<Value>> {
+    let mut user = require_session(&state, &headers).await?;
+    let trimmed = body.secret_code.trim();
+    let sc_len = trimmed.chars().count();
+    if !(8..=12).contains(&sc_len) {
+        return Err(AppError::UnprocessableEntity(
+            "secret_code must be between 8 and 12 characters".to_string(),
+        ));
+    }
+
+    let matched = find_family_by_secret_code_public(&state.db, trimmed)
+        .await?
+        .ok_or_else(|| {
+            AppError::bad_request("Invalid secret code. Please check with your family admin.")
+        })?;
+    if let Some(exp) = matched.expires_at {
+        if exp < Utc::now() {
+            return Err(AppError::bad_request(
+                "This family code has expired. Ask your admin to generate a new one.",
+            ));
         }
     }
 
-    Ok(StatusCode::NO_CONTENT)
+    let role = match insert_family_member_with_limits(
+        &state.db,
+        &matched.id,
+        user.id,
+        "member",
+        matched.max_members,
+    )
+    .await?
+    {
+        InsertMemberOutcome::Inserted => {
+            state.caches.invalidate_family(&matched.id);
+            "member".to_string()
+        }
+        InsertMemberOutcome::AlreadyMember(r) => r,
+        InsertMemberOutcome::FamilyFull => {
+            return Err(AppError::forbidden(
+                "This family is full. Contact your family admin.",
+            ));
+        }
+        InsertMemberOutcome::UserLimitReached => {
+            return Err(AppError::bad_request(format!(
+                "You can only belong to {MAX_FAMILIES_PER_USER} different families. Leave a family before joining another one."
+            )));
+        }
+    };
+
+    if let Some(sid) = extract_session_id(&state, &headers) {
+        let _ = set_session_active_family(&state.db, &sid, user.id, Some(&matched.id)).await;
+    }
+    user.family_id = Some(matched.id.clone());
+    user.role = role.clone();
+
+    let user_resp = build_user_response(&state.db, &user).await?;
+    Ok(Json(json!({
+        "family_id": matched.id,
+        "name": matched.name,
+        "role": role,
+        "max_families": MAX_FAMILIES_PER_USER,
+        "families": user_resp.families,
+        "user": user_resp,
+    })))
+}
+
+pub async fn switch_family(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<FamilySwitchRequest>,
+) -> AppResult<Json<Value>> {
+    let mut user = require_session(&state, &headers).await?;
+    let target_fid = body.family_id.trim();
+    if target_fid.is_empty() {
+        return Err(AppError::bad_request("family_id is required."));
+    }
+
+    let role = get_user_membership_role(&state.db, target_fid, user.id)
+        .await?
+        .ok_or_else(|| AppError::forbidden("You do not belong to that family vault."))?;
+
+    let Some(sid) = extract_session_id(&state, &headers) else {
+        return Err(AppError::unauthorized(
+            "Please sign in again to switch between family vaults.",
+        ));
+    };
+
+    set_session_active_family(&state.db, &sid, user.id, Some(target_fid)).await?;
+    user.family_id = Some(target_fid.to_string());
+    user.role = role.clone();
+
+    let user_resp = build_user_response(&state.db, &user).await?;
+    Ok(Json(json!({
+        "active_family_id": target_fid,
+        "role": role,
+        "max_families": MAX_FAMILIES_PER_USER,
+        "families": user_resp.families,
+        "user": user_resp,
+    })))
+}
+
+pub async fn leave_family(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Option<Json<FamilyLeaveRequest>>,
+) -> AppResult<Json<Value>> {
+    let mut user = require_session(&state, &headers).await?;
+    let target_fid = body
+        .and_then(|Json(b)| b.family_id)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| user.family_id.clone())
+        .ok_or_else(|| AppError::not_found("You do not belong to any family vault."))?;
+
+    if get_user_membership_role(&state.db, &target_fid, user.id)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::not_found(
+            "You do not belong to that family vault.",
+        ));
+    }
+
+    let fam = get_family_by_id(&state.db, &target_fid)
+        .await?
+        .ok_or_else(|| AppError::not_found("Family group not found."))?;
+
+    if fam.admin_id == user.id {
+        let member_cnt = family_member_count(&state.db, &target_fid).await?;
+        if member_cnt > 1 {
+            return Err(AppError::bad_request(
+                "You are the owner of this family vault. Remove all other members before leaving.",
+            ));
+        }
+        let (file_cnt, folder_cnt, storage_cnt, link_cnt): (i64, i64, i64, i64) = match &state.db {
+            DbPool::Sqlite(p) => (
+                sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE family_id = ?")
+                    .bind(&target_fid)
+                    .fetch_one(p)
+                    .await?,
+                sqlx::query_scalar("SELECT COUNT(*) FROM folders WHERE family_id = ?")
+                    .bind(&target_fid)
+                    .fetch_one(p)
+                    .await?,
+                sqlx::query_scalar("SELECT COUNT(*) FROM storage_accounts WHERE family_id = ?")
+                    .bind(&target_fid)
+                    .fetch_one(p)
+                    .await?,
+                sqlx::query_scalar("SELECT COUNT(*) FROM shared_links WHERE family_id = ?")
+                    .bind(&target_fid)
+                    .fetch_one(p)
+                    .await?,
+            ),
+            DbPool::Postgres(p) => (
+                sqlx::query_scalar("SELECT CAST(COUNT(*) AS BIGINT) FROM files WHERE family_id = $1")
+                    .bind(&target_fid)
+                    .fetch_one(p)
+                    .await?,
+                sqlx::query_scalar(
+                    "SELECT CAST(COUNT(*) AS BIGINT) FROM folders WHERE family_id = $1",
+                )
+                .bind(&target_fid)
+                .fetch_one(p)
+                .await?,
+                sqlx::query_scalar(
+                    "SELECT CAST(COUNT(*) AS BIGINT) FROM storage_accounts WHERE family_id = $1",
+                )
+                .bind(&target_fid)
+                .fetch_one(p)
+                .await?,
+                sqlx::query_scalar(
+                    "SELECT CAST(COUNT(*) AS BIGINT) FROM shared_links WHERE family_id = $1",
+                )
+                .bind(&target_fid)
+                .fetch_one(p)
+                .await?,
+            ),
+        };
+        if file_cnt > 0 || folder_cnt > 0 || storage_cnt > 0 || link_cnt > 0 {
+            return Err(AppError::bad_request(
+                "This vault still contains files, folders, or connected storage accounts. Delete them before leaving.",
+            ));
+        }
+
+        match &state.db {
+            DbPool::Sqlite(p) => {
+                let mut tx = p.begin().await?;
+                sqlx::query("DELETE FROM audit_logs WHERE family_id = ?")
+                    .bind(&target_fid)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("DELETE FROM family_members WHERE family_id = ?")
+                    .bind(&target_fid)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("DELETE FROM families WHERE id = ?")
+                    .bind(&target_fid)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+            }
+            DbPool::Postgres(p) => {
+                let mut tx = p.begin().await?;
+                sqlx::query("DELETE FROM audit_logs WHERE family_id = $1")
+                    .bind(&target_fid)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("DELETE FROM family_members WHERE family_id = $1")
+                    .bind(&target_fid)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("DELETE FROM families WHERE id = $1")
+                    .bind(&target_fid)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+            }
+        }
+    } else {
+        cleanup_member_storage_accounts(&state, &target_fid, user.id, Some(&user.email)).await?;
+        match &state.db {
+            DbPool::Sqlite(p) => {
+                sqlx::query("DELETE FROM family_members WHERE user_id = ? AND family_id = ?")
+                    .bind(user.id)
+                    .bind(&target_fid)
+                    .execute(p)
+                    .await?;
+            }
+            DbPool::Postgres(p) => {
+                sqlx::query("DELETE FROM family_members WHERE user_id = $1 AND family_id = $2")
+                    .bind(user.id as i32)
+                    .bind(&target_fid)
+                    .execute(p)
+                    .await?;
+            }
+        }
+    }
+
+    state.caches.invalidate_family(&target_fid);
+
+    let remaining = list_user_families(&state.db, user.id).await?;
+    let next_fid = remaining.first().map(|f| f.family_id.clone());
+    repoint_user_sessions_from_family(&state.db, user.id, &target_fid, next_fid.as_deref()).await?;
+
+    if user.family_id.as_deref() == Some(target_fid.as_str()) {
+        user.family_id = next_fid.clone();
+        if let Some(ref nf) = next_fid {
+            resolve_active_family_and_role(&state.db, &mut user, Some(nf)).await?;
+        } else {
+            user.role = "member".to_string();
+        }
+    }
+
+    let user_resp = build_user_response(&state.db, &user).await?;
+    Ok(Json(json!({
+        "left_family_id": target_fid,
+        "active_family_id": user_resp.family_id,
+        "max_families": MAX_FAMILIES_PER_USER,
+        "families": user_resp.families,
+        "user": user_resp,
+    })))
 }
 
 pub async fn get_details(
@@ -549,19 +953,28 @@ pub async fn update_details(
     let user = require_admin(&state, &headers).await?;
     validate_family_setup(&data)?;
 
+    let active_fid = user
+        .family_id
+        .as_deref()
+        .ok_or_else(|| AppError::not_found("You do not administer any family group."))?;
+
     let fam = match &state.db {
-        DbPool::Sqlite(p) => sqlx::query("SELECT * FROM families WHERE admin_id = ? LIMIT 1")
+        DbPool::Sqlite(p) => sqlx::query("SELECT * FROM families WHERE id = ? AND admin_id = ?")
+            .bind(active_fid)
             .bind(user.id)
             .fetch_optional(p)
             .await?
             .as_ref()
             .map(map_family_sq),
-        DbPool::Postgres(p) => sqlx::query("SELECT * FROM families WHERE admin_id = $1 LIMIT 1")
-            .bind(user.id as i32)
-            .fetch_optional(p)
-            .await?
-            .as_ref()
-            .map(map_family_pg),
+        DbPool::Postgres(p) => {
+            sqlx::query("SELECT * FROM families WHERE id = $1 AND admin_id = $2")
+                .bind(active_fid)
+                .bind(user.id as i32)
+                .fetch_optional(p)
+                .await?
+                .as_ref()
+                .map(map_family_pg)
+        }
     }
     .ok_or_else(|| AppError::not_found("You do not administer any family group."))?;
 
@@ -611,19 +1024,28 @@ pub async fn regenerate_code(
     let user = require_admin(&state, &headers).await?;
     validate_family_setup(&data)?;
 
+    let active_fid = user
+        .family_id
+        .as_deref()
+        .ok_or_else(|| AppError::not_found("You do not administer any family group."))?;
+
     let fam = match &state.db {
-        DbPool::Sqlite(p) => sqlx::query("SELECT * FROM families WHERE admin_id = ? LIMIT 1")
+        DbPool::Sqlite(p) => sqlx::query("SELECT * FROM families WHERE id = ? AND admin_id = ?")
+            .bind(active_fid)
             .bind(user.id)
             .fetch_optional(p)
             .await?
             .as_ref()
             .map(map_family_sq),
-        DbPool::Postgres(p) => sqlx::query("SELECT * FROM families WHERE admin_id = $1 LIMIT 1")
-            .bind(user.id as i32)
-            .fetch_optional(p)
-            .await?
-            .as_ref()
-            .map(map_family_pg),
+        DbPool::Postgres(p) => {
+            sqlx::query("SELECT * FROM families WHERE id = $1 AND admin_id = $2")
+                .bind(active_fid)
+                .bind(user.id as i32)
+                .fetch_optional(p)
+                .await?
+                .as_ref()
+                .map(map_family_pg)
+        }
     }
     .ok_or_else(|| AppError::not_found("You do not administer any family group."))?;
 

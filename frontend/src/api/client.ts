@@ -2,7 +2,11 @@ import type {
   AuthResponse,
   DashboardStats,
   FamilyDetails,
+  FamilyJoinResponse,
+  FamilyLeaveResponse,
+  FamilyListResponse,
   FamilyMember,
+  FamilySwitchResponse,
   FileItem,
   Folder,
   PublicShareInfo,
@@ -40,12 +44,14 @@ export const API_BASE_URL = resolveApiBaseUrl();
 export class ApiError extends Error {
   status: number;
   details?: unknown;
+  data?: Record<string, unknown>;
 
-  constructor(message: string, status: number, details?: unknown) {
+  constructor(message: string, status: number, details?: unknown, data?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.details = details;
+    this.data = data;
   }
 }
 
@@ -106,12 +112,18 @@ async function performRequest<T>(path: string, options: RequestInit = {}): Promi
     const isAuthCredentialEndpoint =
       cleanPath === '/api/auth/login' ||
       cleanPath === '/api/auth/family-login' ||
+      cleanPath === '/api/auth/family-login/verify-otp' ||
+      cleanPath === '/api/auth/family-login/resend-otp' ||
       cleanPath === '/api/auth/register' ||
       cleanPath === '/api/auth/google/verify';
 
     let detailMsg = '';
+    let errBody: Record<string, unknown> | undefined;
     try {
       const errData = await response.json();
+      if (errData && typeof errData === 'object') {
+        errBody = errData as Record<string, unknown>;
+      }
       if (typeof errData.detail === 'string') {
         detailMsg = errData.detail;
       } else if (Array.isArray(errData.detail) && errData.detail.length > 0) {
@@ -152,13 +164,17 @@ async function performRequest<T>(path: string, options: RequestInit = {}): Promi
     const fallbackMsg = isAuthCredentialEndpoint
       ? 'Authentication failed. Please check your credentials and try again.'
       : 'Session expired. Please log in again.';
-    throw new ApiError(detailMsg || fallbackMsg, 401);
+    throw new ApiError(detailMsg || fallbackMsg, 401, undefined, errBody);
   }
 
   if (!response.ok) {
     let errorMsg = `Server error (${response.status})`;
+    let errBody: Record<string, unknown> | undefined;
     try {
       const errData = await response.json();
+      if (errData && typeof errData === 'object') {
+        errBody = errData as Record<string, unknown>;
+      }
       if (typeof errData.detail === 'string') {
         errorMsg = errData.detail;
       } else if (Array.isArray(errData.detail) && errData.detail.length > 0) {
@@ -169,7 +185,7 @@ async function performRequest<T>(path: string, options: RequestInit = {}): Promi
     } catch {
       // JSON parse failed, use fallback message
     }
-    throw new ApiError(errorMsg, response.status);
+    throw new ApiError(errorMsg, response.status, undefined, errBody);
   }
 
   if (response.status === 204) {
@@ -252,6 +268,37 @@ export const api = {
       return data;
     },
 
+    async verifyJoinOtp(email: string, secretCode: string, otpCode: string): Promise<AuthResponse> {
+      const data = await performRequest<AuthResponse>('/api/auth/family-login/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          email,
+          secret_code: secretCode,
+          otp_code: otpCode,
+        }),
+      });
+      if (data && data.access_token && typeof window !== 'undefined') {
+        localStorage.setItem('famdoc_token', data.access_token);
+        if (data.session_id) {
+          localStorage.setItem('famdoc_session_id', data.session_id);
+        }
+        if (data.user) {
+          localStorage.setItem('famdoc_user', JSON.stringify(data.user));
+        }
+      }
+      return data;
+    },
+
+    async resendJoinOtp(email: string, secretCode: string): Promise<{ message: string; email: string; family_name: string }> {
+      return performRequest('/api/auth/family-login/resend-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          email,
+          secret_code: secretCode,
+        }),
+      });
+    },
+
     async me(): Promise<User> {
       const user = await performRequest<User>('/api/auth/me');
       if (user && typeof window !== 'undefined') {
@@ -321,6 +368,43 @@ export const api = {
       });
     },
 
+    async list(): Promise<FamilyListResponse> {
+      return performRequest<FamilyListResponse>('/api/family/list');
+    },
+
+    async join(secretCode: string): Promise<FamilyJoinResponse> {
+      const data = await performRequest<FamilyJoinResponse>('/api/family/join', {
+        method: 'POST',
+        body: JSON.stringify({ secret_code: secretCode }),
+      });
+      if (data?.user && typeof window !== 'undefined') {
+        localStorage.setItem('famdoc_user', JSON.stringify(data.user));
+      }
+      return data;
+    },
+
+    async switchFamily(familyId: string): Promise<FamilySwitchResponse> {
+      const data = await performRequest<FamilySwitchResponse>('/api/family/switch', {
+        method: 'POST',
+        body: JSON.stringify({ family_id: familyId }),
+      });
+      if (data?.user && typeof window !== 'undefined') {
+        localStorage.setItem('famdoc_user', JSON.stringify(data.user));
+      }
+      return data;
+    },
+
+    async leave(familyId?: string): Promise<FamilyLeaveResponse> {
+      const data = await performRequest<FamilyLeaveResponse>('/api/family/leave', {
+        method: 'POST',
+        body: JSON.stringify(familyId ? { family_id: familyId } : {}),
+      });
+      if (data?.user && typeof window !== 'undefined') {
+        localStorage.setItem('famdoc_user', JSON.stringify(data.user));
+      }
+      return data;
+    },
+
     async getMembers(): Promise<FamilyMember[]> {
       return performRequest<FamilyMember[]>('/api/family/members');
     },
@@ -366,8 +450,8 @@ export const api = {
       }
     },
 
-    async regenerateCode(name = 'Family Vault', maxMembers = 10): Promise<{ secret_code: string; expires_at?: string }> {
-      return performRequest<{ secret_code: string; expires_at?: string }>('/api/family/regenerate-code', {
+    async regenerateCode(name = 'Family Vault', maxMembers = 10): Promise<{ family_id?: string; secret_code: string; expires_at?: string }> {
+      return performRequest<{ family_id?: string; secret_code: string; expires_at?: string }>('/api/family/regenerate-code', {
         method: 'POST',
         body: JSON.stringify({ name, max_members: maxMembers }),
       });

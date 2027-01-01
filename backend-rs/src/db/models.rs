@@ -41,6 +41,19 @@ pub struct UserRow {
     pub family_id: Option<String>,
 }
 
+pub const MAX_FAMILIES_PER_USER: i64 = 3;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserFamilySummary {
+    pub family_id: String,
+    pub name: String,
+    pub role: String,
+    pub admin_id: i64,
+    pub max_members: i64,
+    pub member_count: i64,
+    pub joined_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserResponse {
     pub id: i64,
@@ -51,6 +64,8 @@ pub struct UserResponse {
     pub family_id: Option<String>,
     pub has_password: bool,
     pub has_google: bool,
+    pub families: Vec<UserFamilySummary>,
+    pub max_families: i64,
 }
 
 impl From<UserRow> for UserResponse {
@@ -66,6 +81,8 @@ impl From<UserRow> for UserResponse {
             family_id: u.family_id,
             has_password,
             has_google,
+            families: Vec::new(),
+            max_families: MAX_FAMILIES_PER_USER,
         }
     }
 }

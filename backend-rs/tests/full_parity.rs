@@ -1132,270 +1132,353 @@ fn algorithms_rate_limit_magic_bytes_range_and_ttl_cache() {
 }
 
 #[tokio::test]
-async fn join_vault_auth_matrix_empty_solo_migration_and_case_insensitive_email() {
+async fn join_vault_auth_matrix_multi_family_otp_limit_switch_leave_and_safe_removal() {
     let (_dir, state, app) = setup_app("development").await;
-    let (_, admin_tok) = register_and_login(&app, "vault_owner", "owner@fam.com", "Password123").await;
-    let (_, _, admin_me) = send_json(&app, "GET", "/api/auth/me", Some(&admin_tok), None).await;
-    let target_family_id = admin_me["family_id"].as_str().unwrap().to_string();
-    assert_eq!(admin_me["has_password"], json!(true));
-    assert_eq!(admin_me["has_google"], json!(false));
+    let (_, admin1_tok) = register_and_login(&app, "owner_one", "owner1@fam.com", "Password123").await;
+    let (_, admin2_tok) = register_and_login(&app, "owner_two", "owner2@fam.com", "Password123").await;
+    let (_, admin3_tok) = register_and_login(&app, "owner_three", "owner3@fam.com", "Password123").await;
+    let (_, admin4_tok) = register_and_login(&app, "owner_four", "owner4@fam.com", "Password123").await;
 
-    let (rst, _, regen) = send_json(
-        &app,
-        "POST",
-        "/api/family/regenerate-code",
-        Some(&admin_tok),
-        Some(json!({ "name": "Owner Vault", "max_members": 10 })),
-    )
-    .await;
-    assert_eq!(rst, StatusCode::OK);
-    let code = regen["secret_code"].as_str().unwrap().to_string();
+    let (_, _, me1) = send_json(&app, "GET", "/api/auth/me", Some(&admin1_tok), None).await;
+    let (_, _, me2) = send_json(&app, "GET", "/api/auth/me", Some(&admin2_tok), None).await;
+    let (_, _, me3) = send_json(&app, "GET", "/api/auth/me", Some(&admin3_tok), None).await;
+    let (_, _, me4) = send_json(&app, "GET", "/api/auth/me", Some(&admin4_tok), None).await;
+    let fam1 = me1["family_id"].as_str().unwrap().to_string();
+    let fam2 = me2["family_id"].as_str().unwrap().to_string();
+    let fam3 = me3["family_id"].as_str().unwrap().to_string();
+    let fam4 = me4["family_id"].as_str().unwrap().to_string();
 
-    // 1. Brand-new email joins without password
+    let gen_code = |tok: String, name: &'static str| {
+        let app_c = app.clone();
+        async move {
+            let (st, _, v) = send_json(
+                &app_c,
+                "POST",
+                "/api/family/regenerate-code",
+                Some(&tok),
+                Some(json!({ "name": name, "max_members": 10 })),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK);
+            v["secret_code"].as_str().unwrap().to_string()
+        }
+    };
+    let code1 = gen_code(admin1_tok.clone(), "Family One").await;
+    let code2 = gen_code(admin2_tok.clone(), "Family Two").await;
+    let code3 = gen_code(admin3_tok.clone(), "Family Three").await;
+    let code4 = gen_code(admin4_tok.clone(), "Family Four").await;
+
+    // Upload a folder in Family One & Family Two to confirm isolation
+    assert_eq!(
+        send_json(&app, "POST", "/api/folders", Some(&admin1_tok), Some(json!({ "name": "Fam1Docs" }))).await.0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send_json(&app, "POST", "/api/folders", Some(&admin2_tok), Some(json!({ "name": "Fam2Docs" }))).await.0,
+        StatusCode::CREATED
+    );
+
+    // 1. Brand-new email joins Family One without password
     let (jst, _, jval) = send_json(
         &app,
         "POST",
         "/api/auth/family-login",
         None,
-        Some(json!({
-            "username": "sangitaben",
-            "email": "sangita@fam.com",
-            "secret_code": code
-        })),
+        Some(json!({ "username": "sangitaben", "email": "sangita@fam.com", "secret_code": code1 })),
     )
     .await;
     assert_eq!(jst, StatusCode::OK, "passwordless join failed: {jval}");
     let s_tok = jval["access_token"].as_str().unwrap().to_string();
     let (_, _, s_me) = send_json(&app, "GET", "/api/auth/me", Some(&s_tok), None).await;
+    let s_uid = s_me["id"].as_i64().unwrap();
+    assert_eq!(s_me["family_id"], json!(fam1));
+    assert_eq!(s_me["families"].as_array().unwrap().len(), 1);
     assert_eq!(s_me["has_password"], json!(false));
-    assert_eq!(s_me["has_google"], json!(false));
 
-    // 2. Existing passwordless member trying /join again gets accurate passwordless error
-    let (dup_st, _, dup_val) = send_json(
+    // 2. Wrong secret code for existing email returns 401 and MUST NOT issue OTP
+    let (bad_st, _, _) = send_json(
         &app,
         "POST",
         "/api/auth/family-login",
         None,
-        Some(json!({
-            "username": "sangitaben",
-            "email": "SANGITA@fam.com",
-            "secret_code": code
-        })),
+        Some(json!({ "username": "sangitaben", "email": "sangita@fam.com", "secret_code": "ZZZZ-9999" })),
     )
     .await;
-    assert_eq!(dup_st, StatusCode::UNAUTHORIZED);
-    let dup_msg = dup_val["detail"].as_str().unwrap();
-    assert!(
-        dup_msg.contains("without a password"),
-        "expected passwordless guidance, got: {dup_msg}"
-    );
+    assert_eq!(bad_st, StatusCode::UNAUTHORIZED);
+    if let DbPool::Sqlite(ref sq) = state.db {
+        let otp_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM family_join_otps")
+            .fetch_one(sq)
+            .await
+            .unwrap();
+        assert_eq!(otp_cnt, 0);
+    }
 
-    // 3. Passwordless user can set a password in Profile and log in (case-insensitive)
-    let (pst, _, pval) = send_json(
-        &app,
-        "PUT",
-        "/api/auth/profile",
-        Some(&s_tok),
-        Some(json!({ "password": "NewPassword1" })),
-    )
-    .await;
-    assert_eq!(pst, StatusCode::OK);
-    assert_eq!(pval["has_password"], json!(true));
-    let (lst, _, _) = send_json(
-        &app,
-        "POST",
-        "/api/auth/login",
-        None,
-        Some(json!({ "email": "SANGITA@FAM.COM", "password": "NewPassword1" })),
-    )
-    .await;
-    assert_eq!(lst, StatusCode::OK);
-
-    // 4. Existing Google-only user in an empty solo auto-created vault can migrate via Join with Google
-    let (gst, _, gval) = send_json(
-        &app,
-        "POST",
-        "/api/auth/google/verify",
-        None,
-        Some(json!({ "id_token": "mock_google_solo_g@gmail.com" })),
-    )
-    .await;
-    assert_eq!(gst, StatusCode::OK);
-    let g_tok = gval["access_token"].as_str().unwrap();
-    let (_, _, g_me_before) = send_json(&app, "GET", "/api/auth/me", Some(g_tok), None).await;
-    assert_ne!(
-        g_me_before["family_id"].as_str().unwrap(),
-        target_family_id.as_str()
-    );
-    assert_eq!(g_me_before["has_google"], json!(true));
-    assert_eq!(g_me_before["has_password"], json!(false));
-
-    // Trying passwordless family-login for that Google user points them to Join with Google
-    let (gf_st, _, gf_val) = send_json(
+    // 3. Existing registered email with valid code & NO password gets otp_required challenge (NOT a token!)
+    let (chal_st, _, chal_val) = send_json(
         &app,
         "POST",
         "/api/auth/family-login",
         None,
-        Some(json!({
-            "username": "solo_google",
-            "email": "solo_g@gmail.com",
-            "secret_code": code
-        })),
+        Some(json!({ "username": "sangitaben", "email": "SANGITA@fam.com", "secret_code": code2 })),
     )
     .await;
-    assert_eq!(gf_st, StatusCode::UNAUTHORIZED);
-    assert!(
-        gf_val["detail"].as_str().unwrap().contains("Join with Google"),
-        "unexpected message: {gf_val}"
-    );
+    assert_eq!(chal_st, StatusCode::UNAUTHORIZED);
+    assert_eq!(chal_val["otp_required"], json!(true));
+    assert_eq!(chal_val["family_name"], json!("Family Two"));
+    assert_eq!(chal_val["already_member"], json!(false));
+    assert!(chal_val.get("access_token").is_none());
 
-    // Join with Google + valid invite_code moves empty solo vault into target family
-    let (gm_st, _, gm_val) = send_json(
-        &app,
-        "POST",
-        "/api/auth/google/verify",
-        None,
-        Some(json!({
-            "id_token": "mock_google_solo_g@gmail.com",
-            "invite_code": code
-        })),
-    )
-    .await;
-    assert_eq!(gm_st, StatusCode::OK, "google empty-solo move failed: {gm_val}");
-    let gm_tok = gm_val["access_token"].as_str().unwrap();
-    let (_, _, g_me_after) = send_json(&app, "GET", "/api/auth/me", Some(gm_tok), None).await;
-    assert_eq!(
-        g_me_after["family_id"].as_str().unwrap(),
-        target_family_id.as_str()
+    // 4. Seed a known join OTP hash scoped to (sangita@fam.com, fam2) and verify cross-purpose & wrong-family rejection
+    let known_join_otp = "246810";
+    let known_hash = famdoc_backend::crypto::hash_join_otp_code(
+        known_join_otp,
+        "sangita@fam.com",
+        &fam2,
+        &state.config.jwt_secret,
     );
-    assert_eq!(g_me_after["role"], json!("member"));
+    let exp = Utc::now() + Duration::minutes(10);
+    if let DbPool::Sqlite(ref sq) = state.db {
+        sqlx::query(
+            "INSERT INTO family_join_otps (email, family_id, requested_username, otp_code_hash, expires_at, is_used)
+             VALUES ('sangita@fam.com', ?, 'sangitaben', ?, ?, 0)",
+        )
+        .bind(&fam2)
+        .bind(&known_hash)
+        .bind(exp)
+        .execute(sq)
+        .await
+        .unwrap();
+    }
 
-    // 5. Google user whose vault HAS a folder MUST NOT be moved/deleted
-    let (_, _, gb_val) = send_json(
-        &app,
-        "POST",
-        "/api/auth/google/verify",
-        None,
-        Some(json!({ "id_token": "mock_google_busy_g@gmail.com" })),
-    )
-    .await;
-    let gb_tok = gb_val["access_token"].as_str().unwrap();
+    // Cannot reuse join OTP on forgot-password/reset
     assert_eq!(
         send_json(
             &app,
             "POST",
-            "/api/folders",
-            Some(gb_tok),
-            Some(json!({ "name": "KeepMyData" })),
-        )
-        .await
-        .0,
-        StatusCode::CREATED
+            "/api/auth/forgot-password/reset",
+            None,
+            Some(json!({ "email": "sangita@fam.com", "otp_code": known_join_otp, "new_password": "HackedPassword1" }))
+        ).await.0,
+        StatusCode::BAD_REQUEST
     );
-    let (gb_fail, _, _) = send_json(
+    // Cannot reuse join OTP for Family Three
+    assert_eq!(
+        send_json(
+            &app,
+            "POST",
+            "/api/auth/family-login/verify-otp",
+            None,
+            Some(json!({ "email": "sangita@fam.com", "secret_code": code3, "otp_code": known_join_otp }))
+        ).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    // Wrong OTP rejected
+    assert_eq!(
+        send_json(
+            &app,
+            "POST",
+            "/api/auth/family-login/verify-otp",
+            None,
+            Some(json!({ "email": "sangita@fam.com", "secret_code": code2, "otp_code": "000000" }))
+        ).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Correct OTP joins Family Two without password, keeping Family One!
+    let (v_st, _, v_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login/verify-otp",
+        None,
+        Some(json!({ "email": "SANGITA@FAM.COM", "secret_code": code2, "otp_code": known_join_otp })),
+    )
+    .await;
+    assert_eq!(v_st, StatusCode::OK, "otp verify failed: {v_val}");
+    let s_tok2 = v_val["access_token"].as_str().unwrap().to_string();
+    let (_, _, s_me2) = send_json(&app, "GET", "/api/auth/me", Some(&s_tok2), None).await;
+    assert_eq!(s_me2["family_id"], json!(fam2));
+    assert_eq!(s_me2["families"].as_array().unwrap().len(), 2);
+
+    // Reusing consumed OTP fails
+    assert_eq!(
+        send_json(
+            &app,
+            "POST",
+            "/api/auth/family-login/verify-otp",
+            None,
+            Some(json!({ "email": "sangita@fam.com", "secret_code": code2, "otp_code": known_join_otp }))
+        ).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Confirm active family folder isolation + switching
+    let (_, _, f2_folders) = send_json(&app, "GET", "/api/folders", Some(&s_tok2), None).await;
+    assert_eq!(f2_folders[0]["name"], json!("Fam2Docs"));
+    let (sw1_st, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/family/switch",
+        Some(&s_tok2),
+        Some(json!({ "family_id": fam1 })),
+    )
+    .await;
+    assert_eq!(sw1_st, StatusCode::OK);
+    let (_, _, f1_folders) = send_json(&app, "GET", "/api/folders", Some(&s_tok2), None).await;
+    assert_eq!(f1_folders[0]["name"], json!("Fam1Docs"));
+
+    // Cannot switch to a family user does not belong to
+    assert_eq!(
+        send_json(&app, "POST", "/api/family/switch", Some(&s_tok2), Some(json!({ "family_id": fam4 }))).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    // 5. Authenticated join adds Family Three (slot 3/3) with ONLY invite code (no password, no OTP)
+    let (j3_st, _, j3_val) = send_json(
+        &app,
+        "POST",
+        "/api/family/join",
+        Some(&s_tok2),
+        Some(json!({ "secret_code": code3 })),
+    )
+    .await;
+    assert_eq!(j3_st, StatusCode::OK, "authenticated 3rd join failed: {j3_val}");
+    assert_eq!(j3_val["family_id"], json!(fam3));
+    assert_eq!(j3_val["families"].as_array().unwrap().len(), 3);
+
+    // 6. Joining a 4th DIFFERENT family is blocked across authenticated join, passwordless OTP join, and Google join!
+    let (j4_auth_st, _, j4_auth_val) = send_json(
+        &app,
+        "POST",
+        "/api/family/join",
+        Some(&s_tok2),
+        Some(json!({ "secret_code": code4 })),
+    )
+    .await;
+    assert_eq!(j4_auth_st, StatusCode::BAD_REQUEST);
+    assert!(j4_auth_val["detail"].as_str().unwrap().contains("3 different families"));
+
+    let (j4_unauth_st, _, j4_unauth_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({ "username": "sangitaben", "email": "sangita@fam.com", "secret_code": code4 })),
+    )
+    .await;
+    assert_eq!(j4_unauth_st, StatusCode::BAD_REQUEST);
+    assert!(j4_unauth_val["detail"].as_str().unwrap().contains("3 different families"));
+
+    // Re-entering invite code for Family Two (already a member!) when at 3/3 MUST succeed
+    let (re_st, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/family/join",
+        Some(&s_tok2),
+        Some(json!({ "secret_code": code2 })),
+    )
+    .await;
+    assert_eq!(re_st, StatusCode::OK);
+
+    // 7. Admin of Family One joins Family Two as member -> MUST NOT have admin privileges inside Family Two
+    assert_eq!(
+        send_json(&app, "POST", "/api/family/join", Some(&admin1_tok), Some(json!({ "secret_code": code2 }))).await.0,
+        StatusCode::OK
+    );
+    let (_, _, a1_in_f2) = send_json(&app, "GET", "/api/auth/me", Some(&admin1_tok), None).await;
+    assert_eq!(a1_in_f2["family_id"], json!(fam2));
+    assert_eq!(a1_in_f2["role"], json!("member"));
+    // Trying to regenerate code / remove member in Family Two as a member -> 403
+    assert_eq!(
+        send_json(&app, "POST", "/api/family/regenerate-code", Some(&admin1_tok), Some(json!({ "name": "Hijack", "max_members": 10 }))).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send_json(&app, "DELETE", &format!("/api/family/members/{s_uid}"), Some(&admin1_tok), None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    // Switch back to Family One -> role is admin again!
+    assert_eq!(
+        send_json(&app, "POST", "/api/family/switch", Some(&admin1_tok), Some(json!({ "family_id": fam1 }))).await.0,
+        StatusCode::OK
+    );
+    let (_, _, a1_in_f1) = send_json(&app, "GET", "/api/auth/me", Some(&admin1_tok), None).await;
+    assert_eq!(a1_in_f1["role"], json!("admin"));
+    // Owner cannot leave Family One while other members exist
+    assert_eq!(
+        send_json(&app, "POST", "/api/family/leave", Some(&admin1_tok), Some(json!({ "family_id": fam1 }))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    // 8. Admin of Family One removes sangitaben ONLY from Family One -> her account, Family Two & Family Three remain intact!
+    assert_eq!(
+        send_json(&app, "DELETE", &format!("/api/family/members/{s_uid}"), Some(&admin1_tok), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, _, s_after_rem) = send_json(&app, "GET", "/api/auth/me", Some(&s_tok2), None).await;
+    assert_eq!(s_after_rem["families"].as_array().unwrap().len(), 2);
+
+    // Now sangitaben has 2/3 families -> CAN join Family Four!
+    let (j4_ok_st, _, j4_ok_val) = send_json(
+        &app,
+        "POST",
+        "/api/family/join",
+        Some(&s_tok2),
+        Some(json!({ "secret_code": code4 })),
+    )
+    .await;
+    assert_eq!(j4_ok_st, StatusCode::OK);
+    assert_eq!(j4_ok_val["families"].as_array().unwrap().len(), 3);
+
+    // 9. Leaving Family Four drops count back to 2/3
+    let (lv_st, _, lv_val) = send_json(
+        &app,
+        "POST",
+        "/api/family/leave",
+        Some(&s_tok2),
+        Some(json!({ "family_id": fam4 })),
+    )
+    .await;
+    assert_eq!(lv_st, StatusCode::OK);
+    assert_eq!(lv_val["families"].as_array().unwrap().len(), 2);
+
+    // 10. Existing Google user can join a 2nd & 3rd family via Join with Google, keeping their first family, and is blocked on 4th!
+    let (_, _, g1) = send_json(
         &app,
         "POST",
         "/api/auth/google/verify",
         None,
-        Some(json!({
-            "id_token": "mock_google_busy_g@gmail.com",
-            "invite_code": code
-        })),
+        Some(json!({ "id_token": "mock_google_multi_g@gmail.com" })),
     )
     .await;
-    assert_eq!(gb_fail, StatusCode::BAD_REQUEST);
-
-    // 6. Password user in empty solo vault requires password on /join, then moves on verified password
-    let (_, pw_solo_tok) =
-        register_and_login(&app, "solo_pw", "solo_pw@test.com", "Password123").await;
-    let (_, _, sp_before) = send_json(&app, "GET", "/api/auth/me", Some(&pw_solo_tok), None).await;
-    assert_ne!(sp_before["family_id"].as_str().unwrap(), target_family_id.as_str());
-
-    let (need_pw_st, _, need_pw_val) = send_json(
+    let g_tok = g1["access_token"].as_str().unwrap();
+    let (_, _, gm2) = send_json(
         &app,
         "POST",
-        "/api/auth/family-login",
+        "/api/auth/google/verify",
         None,
-        Some(json!({
-            "username": "solo_pw",
-            "email": "SOLO_PW@TEST.COM",
-            "secret_code": code
-        })),
+        Some(json!({ "id_token": "mock_google_multi_g@gmail.com", "invite_code": code1 })),
     )
     .await;
-    assert_eq!(need_pw_st, StatusCode::UNAUTHORIZED);
-    assert!(need_pw_val["detail"]
-        .as_str()
-        .unwrap()
-        .contains("existing account password"));
-
-    let (moved_pw_st, _, moved_pw_val) = send_json(
+    assert_eq!(gm2["user"]["families"].as_array().unwrap().len(), 2);
+    let (_, _, gm3) = send_json(
         &app,
         "POST",
-        "/api/auth/family-login",
+        "/api/auth/google/verify",
         None,
-        Some(json!({
-            "username": "solo_pw",
-            "email": "SOLO_PW@TEST.COM",
-            "secret_code": code,
-            "password": "Password123"
-        })),
+        Some(json!({ "id_token": "mock_google_multi_g@gmail.com", "invite_code": code2 })),
     )
     .await;
-    assert_eq!(moved_pw_st, StatusCode::OK, "pw empty-solo move failed: {moved_pw_val}");
-    let mpw_tok = moved_pw_val["access_token"].as_str().unwrap();
-    let (_, _, sp_after) = send_json(&app, "GET", "/api/auth/me", Some(mpw_tok), None).await;
-    assert_eq!(
-        sp_after["family_id"].as_str().unwrap(),
-        target_family_id.as_str()
-    );
-    assert_eq!(sp_after["role"], json!("member"));
-
-    // 7. Orphaned password-protected member requires password to rejoin
-    if let DbPool::Sqlite(ref p) = state.db {
-        let orphan_hash =
-            famdoc_backend::crypto::hash_password("OrphanPass1").expect("hash ok");
-        sqlx::query(
-            "INSERT INTO users (username, email, password_hash, role, created_at)
-             VALUES ('orphan_pw', 'orphan_pw@test.com', ?, 'member', datetime('now'))",
-        )
-        .bind(&orphan_hash)
-        .execute(p)
-        .await
-        .unwrap();
-    }
-    let (orp_no_pw, _, orp_msg) = send_json(
+    assert_eq!(gm3["user"]["families"].as_array().unwrap().len(), 3);
+    let (gm4_st, _, _) = send_json(
         &app,
         "POST",
-        "/api/auth/family-login",
+        "/api/auth/google/verify",
         None,
-        Some(json!({
-            "username": "orphan_pw",
-            "email": "orphan_pw@test.com",
-            "secret_code": code
-        })),
+        Some(json!({ "id_token": "mock_google_multi_g@gmail.com", "invite_code": code3 })),
     )
     .await;
-    assert_eq!(orp_no_pw, StatusCode::UNAUTHORIZED);
-    assert!(orp_msg["detail"]
-        .as_str()
-        .unwrap()
-        .contains("existing account password"));
-
-    let (orp_ok, _, _) = send_json(
-        &app,
-        "POST",
-        "/api/auth/family-login",
-        None,
-        Some(json!({
-            "username": "orphan_pw",
-            "email": "orphan_pw@test.com",
-            "secret_code": code,
-            "password": "OrphanPass1"
-        })),
-    )
-    .await;
-    assert_eq!(orp_ok, StatusCode::OK);
+    assert_eq!(gm4_st, StatusCode::BAD_REQUEST);
+    let _ = g_tok;
 }
 
 #[tokio::test]

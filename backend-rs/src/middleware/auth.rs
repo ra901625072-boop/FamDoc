@@ -9,7 +9,10 @@
 
 use crate::crypto::decode_token;
 use crate::db::models::UserRow;
-use crate::db::repo::{get_user_by_id, is_session_active, is_token_revoked};
+use crate::db::repo::{
+    get_user_by_id, get_user_membership_role, is_session_active, is_token_revoked,
+    resolve_active_family_and_role,
+};
 use crate::db::DbPool;
 use crate::error::AppError;
 use crate::state::AppState;
@@ -104,20 +107,22 @@ pub async fn authenticate_with_scopes(
         return Err(AppError::credentials());
     }
 
-    let user = get_user_by_id(&state.db, user_id)
+    let mut user = get_user_by_id(&state.db, user_id)
         .await?
         .ok_or_else(AppError::credentials)?;
 
     if scope == "session" {
+        let mut active_fam_pref: Option<String> = None;
         if let Some(ref sid) = claims.sid {
             // Persistent multi-device session: valid until explicitly revoked
-            // (logout, password reset, or member removal).
-            if !is_session_active(&state.db, sid, user.id)
+            // (logout, password reset, or final member removal).
+            let Some(sess_active_family) = is_session_active(&state.db, sid, user.id)
                 .await
-                .unwrap_or(false)
-            {
+                .unwrap_or(None)
+            else {
                 return Err(AppError::credentials());
-            }
+            };
+            active_fam_pref = sess_active_family;
         } else {
             // Legacy JWT without `sid`: preserve backward compatibility
             let client_type = claims.client_type.as_deref().unwrap_or("web");
@@ -132,6 +137,22 @@ pub async fn authenticate_with_scopes(
                     return Err(AppError::credentials());
                 }
             }
+        }
+        resolve_active_family_and_role(&state.db, &mut user, active_fam_pref.as_deref()).await?;
+    } else if scope == "file_preview" {
+        // File preview tokens optionally pin to the family active when minted;
+        // membership is always re-verified so revoked members immediately lose access.
+        if let Some(ref fam_id) = claims.family_id {
+            if let Some(role) = get_user_membership_role(&state.db, fam_id, user.id).await? {
+                user.family_id = Some(fam_id.clone());
+                user.role = role;
+            } else {
+                return Err(AppError::forbidden(
+                    "You are no longer a member of this family vault.",
+                ));
+            }
+        } else {
+            resolve_active_family_and_role(&state.db, &mut user, None).await?;
         }
     }
 
@@ -193,24 +214,5 @@ pub async fn get_membership_role(
     family_id: &str,
     user_id: i64,
 ) -> Result<Option<String>, sqlx::Error> {
-    match pool {
-        DbPool::Sqlite(p) => {
-            sqlx::query_scalar(
-                "SELECT role FROM family_members WHERE family_id = ? AND user_id = ?",
-            )
-            .bind(family_id)
-            .bind(user_id)
-            .fetch_optional(p)
-            .await
-        }
-        DbPool::Postgres(p) => {
-            sqlx::query_scalar(
-                "SELECT role FROM family_members WHERE family_id = $1 AND user_id = $2",
-            )
-            .bind(family_id)
-            .bind(user_id as i32)
-            .fetch_optional(p)
-            .await
-        }
-    }
+    get_user_membership_role(pool, family_id, user_id).await
 }
