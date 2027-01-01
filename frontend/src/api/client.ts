@@ -259,7 +259,7 @@ export const api = {
       });
     },
 
-    async verifyResetOTP(email: string, otpCode: string): Promise<{ valid: boolean; token?: string }> {
+    async verifyResetOTP(email: string, otpCode: string): Promise<{ message: string }> {
       return performRequest('/api/auth/forgot-password/verify', {
         method: 'POST',
         body: JSON.stringify({ email, otp_code: otpCode }),
@@ -534,8 +534,8 @@ export const api = {
   search: {
     async search(params: SearchParams = {}): Promise<FileItem[]> {
       const queryParams = new URLSearchParams();
-      if (params.query) queryParams.set('q', params.query);
-      if (params.category) queryParams.set('category', params.category);
+      if (params.query) queryParams.set('query', params.query);
+      if (params.category) queryParams.set('file_type', params.category);
       if (params.folder_id !== undefined && params.folder_id !== null) {
         queryParams.set('folder_id', String(params.folder_id));
       }

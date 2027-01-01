@@ -1,0 +1,81 @@
+[package]
+name = "famdoc-backend"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+
+[lib]
+name = "famdoc_backend"
+path = "src/lib.rs"
+
+[[bin]]
+name = "famdoc-backend"
+path = "src/main.rs"
+
+[dependencies]
+# Async runtime & HTTP server
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "signal", "time", "sync"] }
+axum = { version = "0.8", features = ["multipart"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "compression-gzip", "fs", "trace"] }
+futures-util = "0.3"
+tokio-util = { version = "0.7", features = ["io"] }
+bytes = "1"
+http-range-header = "0.4"
+
+# Serialization & time
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Database (SQLite WAL + PostgreSQL, pure Rustls — zero OpenSSL)
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls-ring",
+    "postgres",
+    "sqlite",
+    "chrono",
+    "json",
+    "uuid",
+] }
+
+# Crypto parity (pure Rust / RustCrypto — zero OpenSSL)
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+cipher = { version = "0.4", features = ["block-padding"] }
+bcrypt = "0.16"
+jsonwebtoken = "9"
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+hex = "0.4"
+subtle = "2"
+rand = "0.8"
+
+# Outbound HTTP (Google Drive, R2 SigV4, VirusTotal, Resend — zero OpenSSL)
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "multipart"] }
+
+# Image thumbnailing (pure Rust)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
+
+# SMTP email fallback (pure Rustls)
+lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder", "hostname"] }
+
+# Optional Redis rate limiter
+redis = { version = "0.27", default-features = false, features = ["tokio-comp", "aio"] }
+
+# Utilities & observability
+regex = "1"
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+thiserror = "2"
+tempfile = "3"
+mime_guess = "2"
+urlencoding = "2"
+url = "2"
+parking_lot = "0.12"
+
+[dev-dependencies]
+http-body-util = "0.1"

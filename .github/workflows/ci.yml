@@ -40,6 +40,52 @@ jobs:
         run: |
           pytest backend/tests/test_redesign.py -v
 
+  rust-backend-validation:
+    name: Rust Backend Format, Clippy, Test & Release Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            backend-rs/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('backend-rs/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Check Formatting
+        working-directory: ./backend-rs
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        working-directory: ./backend-rs
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run Rust Test Suite
+        working-directory: ./backend-rs
+        env:
+          APP_ENV: development
+          JWT_SECRET: test-secret-key-famdoc-ci-suite-9876543210
+          STORAGE_CONFIG_ENCRYPTION_KEY: dGVzdC1lbmNyeXB0aW9uLWtleS1mb3ItY2ktZXZhbC1hYmM=
+        run: cargo test --locked
+
+      - name: Build Release Binary
+        working-directory: ./backend-rs
+        run: cargo build --release --locked
+
   android-validation:
     name: Android Build & Assembly Verification
     runs-on: ubuntu-latest

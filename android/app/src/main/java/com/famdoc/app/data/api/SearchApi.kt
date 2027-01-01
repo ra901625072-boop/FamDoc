@@ -9,9 +9,9 @@ interface SearchApi {
 
     @GET("api/search")
     suspend fun searchFiles(
-        @Query("q") query: String? = null,
-        @Query("type") category: String? = null,
-        @Query("uploader") uploader: String? = null,
+        @Query("query") query: String? = null,
+        @Query("file_type") category: String? = null,
+        @Query("uploader_id") uploader: String? = null,
         @Query("start_date") startDate: String? = null,
         @Query("end_date") endDate: String? = null
     ): Response<List<FileItem>>

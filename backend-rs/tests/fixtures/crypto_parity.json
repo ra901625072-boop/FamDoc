@@ -1,0 +1,23 @@
+{
+  "jwt_secret": "synthetic-parity-jwt-secret-key-0123456789",
+  "enc_key_b64": "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+  "enc_key_raw": "arbitrary-passphrase-for-sha256-derivation",
+  "sample_cfg": {
+    "client_id": "cid-123",
+    "client_secret": "csec-xyz",
+    "refresh_token": "rtok-abc",
+    "expires_at": 1893456000
+  },
+  "fernet_b64": "gAAAAABrNzXN8K6jeyr8-3140kObol22UxUaDnDQbz82mK3P2Kfs0fWfa6qaXDC6UZLtKVTuYu8yN_JvBDmJkLLDf2TFXPCofI8ZzD20qTtvjXC1VTlOhiUOMogMCWzlhS5IELB5RyWFNKGUR9OlzXt6roZRIAYiLJ4NMoftMiTghpH5rLDsVjpn4Sdjz1eSBNPr4ztvF9h0J5fzBXzjhxp-nf5hnOUYVw==",
+  "fernet_raw": "gAAAAABrNzXNxeKaRYuEPZLR1XrRzWfVJZX4d7NQDt2NvKRKgEKs9ZsiyuvG0_dN3aKWK3iIbpcCA3mU1q8sZHlnE4UnZcHH96csxvxBnnOPATuLBIYXjkC8vXkqByLLk-I19MaU6OgulfCjQ1s2xk13pUnLMqrNQUq1Ye-FoRfal9rynf_JgULdebIJZzhGoglrTKEwUH4397LotDtWw6f1JLXQamrA1w==",
+  "fernet_jwt": "gAAAAABrNzXNRrDb4GHwfx9MyuuFUrO7SpX-tyZUI3HeILAXUATJVe9dq1AgqVIcM6dEXS5aOOkDBe439Vlj5Zmxee7Mqoo6CFUAWkijEFr-_QEe-IYj1mMmy4M0RgEqMhGcXDKdVjrhArAa-ic8kihJCQi5IeTI4r4sXvGq0uEzTfahzbbWY2vITuvpc_F9oVLg7tWnSvx74rec8SjVm3rwuwSOPBnq9w==",
+  "password": "Password123",
+  "password_hash": "$2b$12$wypCgDsAkaHrAm2WsqSs5uA9.CNBpzWrdZMky/lQsgb3NqDpdwk0y",
+  "family_code_formatted": "TE10-AB12",
+  "family_code_sha256": "cf0c8e08b6c06a5720e4c50fd655fec03d0e8905356693aa1df076aeb438be17",
+  "family_code_bcrypt": "$2b$12$YWUtLFCFbwka0ralLfZ6Qei1RxZs.CrB4ffYbl5jLX7U.Sra81IcK",
+  "otp": "042009",
+  "otp_hash": "8424e9470c58ba84c364825202c5e54e0f7ae0375bb0ed72d6312eb16bdc4689",
+  "session_jwt": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBleGFtcGxlLmNvbSIsImlkIjo3LCJyb2xlIjoiYWRtaW4iLCJjbGllbnRfdHlwZSI6IndlYiIsInNjb3BlIjoic2Vzc2lvbiIsImp0aSI6IjExMTExMTExLTIyMjItMzMzMy00NDQ0LTU1NTU1NTU1NTU1NSIsImV4cCI6NDk1MjM4MDM2N30.LlRiO2XzoByZSvtd_C_DPFr5cmtrp8aESF7oWhzu9rY",
+  "preview_jwt": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJmaWxlX2lkIjo0MiwidXNlcl9pZCI6Nywic2NvcGUiOiJmaWxlX3ByZXZpZXciLCJqdGkiOiJhYWFhYWFhYS1iYmJiLWNjY2MtZGRkZC1lZWVlZWVlZWVlZWUiLCJleHAiOjE3OTg3ODc1Njd9.uw4HgmsSzoRknuEqSYraIcUnZXPcE9AxAKOImTrFD-8"
+}

@@ -160,7 +160,7 @@ export const uploadService = {
         },
         body: JSON.stringify({
           filename: item.name,
-          content_type: item.type || 'application/octet-stream',
+          file_type: item.type || 'application/octet-stream',
           size_bytes: item.file.size,
           folder_id: item.folderId !== null && item.folderId !== undefined ? item.folderId : null,
         }),
