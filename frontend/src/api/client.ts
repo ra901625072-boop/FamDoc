@@ -196,7 +196,7 @@ export const api = {
     },
 
     async joinFamily(username: string, email: string, secretCode: string, password: string): Promise<AuthResponse> {
-      const data = await performRequest<AuthResponse>('/api/auth/join', {
+      const data = await performRequest<AuthResponse>('/api/auth/family-login', {
         method: 'POST',
         body: JSON.stringify({
           username,
@@ -262,14 +262,14 @@ export const api = {
     async verifyResetOTP(email: string, otpCode: string): Promise<{ valid: boolean; token?: string }> {
       return performRequest('/api/auth/forgot-password/verify', {
         method: 'POST',
-        body: JSON.stringify({ email, otp: otpCode }),
+        body: JSON.stringify({ email, otp_code: otpCode }),
       });
     },
 
     async confirmPasswordReset(email: string, otpCode: string, newPassword: string): Promise<{ message: string }> {
       return performRequest('/api/auth/forgot-password/reset', {
         method: 'POST',
-        body: JSON.stringify({ email, otp: otpCode, new_password: newPassword }),
+        body: JSON.stringify({ email, otp_code: otpCode, new_password: newPassword }),
       });
     },
   },
@@ -556,10 +556,9 @@ export const api = {
       expiresAt: string | null = null,
       maxDownloads: number | null = null
     ): Promise<ShareLink> {
-      return performRequest<ShareLink>('/api/share/', {
+      return performRequest<ShareLink>(`/api/files/${fileId}/share`, {
         method: 'POST',
         body: JSON.stringify({
-          file_id: fileId,
           password,
           expires_at: expiresAt,
           max_downloads: maxDownloads,
@@ -568,26 +567,46 @@ export const api = {
     },
 
     async getLinks(fileId: number): Promise<ShareLink[]> {
-      return performRequest<ShareLink[]>(`/api/share/file/${fileId}`);
+      return performRequest<ShareLink[]>(`/api/files/${fileId}/share`);
     },
 
     async revokeLink(token: string): Promise<{ message: string }> {
-      return performRequest(`/api/share/${token}`, {
+      return performRequest(`/api/shared/links/${token}`, {
         method: 'DELETE',
       });
     },
 
     async getPublicInfo(token: string): Promise<PublicShareInfo> {
-      return performRequest<PublicShareInfo>(`/api/share/public/${token}`);
+      const data = await performRequest<{
+        token?: string;
+        file_name?: string;
+        filename?: string;
+        file_size?: number;
+        size_bytes?: number;
+        file_type: string;
+        has_password?: boolean;
+        is_password_protected?: boolean;
+        expires_at?: string | null;
+        uploader_username?: string;
+      }>(`/api/shared/${token}`);
+      return {
+        token: data.token || token,
+        file_name: data.file_name || data.filename || 'document',
+        file_size: data.file_size ?? data.size_bytes ?? 0,
+        file_type: data.file_type,
+        has_password: Boolean(data.has_password ?? data.is_password_protected),
+        expires_at: data.expires_at ?? null,
+        uploader_username: data.uploader_username,
+      };
     },
 
     async downloadPublic(token: string, password: string | null = null): Promise<Blob> {
       const base = resolveApiBaseUrl();
-      const url = `${base}/api/share/public/${token}/download`;
+      const url = `${base}/api/shared/${token}/download`;
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify(password ? { password } : undefined),
       });
       if (!response.ok) {
         let msg = 'Failed to download shared file';

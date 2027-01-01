@@ -7,7 +7,7 @@ import {
   useDeleteStorageAccount,
   useFamilyMembers,
 } from '../api/hooks';
-import { api } from '../api/client';
+import { api, resolveApiBaseUrl } from '../api/client';
 import type { StorageAccount } from '../api/types';
 import { modalBackdropVariants, modalDialogVariants, springs } from '../lib/motion';
 
@@ -47,7 +47,8 @@ export function StoragePage() {
   const freeBytes = Math.max(0, totalBytes - usedBytes);
   const usedPct = totalBytes > 0 ? Math.min(100, Math.round((usedBytes / totalBytes) * 100)) : 0;
 
-  const redirectUri = `${window.location.origin}/api/storage/oauth2callback`;
+  const apiBaseUrl = resolveApiBaseUrl();
+  const redirectUri = `${apiBaseUrl || window.location.origin}/api/storage/oauth2callback`;
 
   const handleCopyRedirectUri = () => {
     navigator.clipboard.writeText(redirectUri);

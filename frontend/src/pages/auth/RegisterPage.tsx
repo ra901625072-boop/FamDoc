@@ -25,7 +25,12 @@ export function RegisterPage() {
 
     try {
       const res = await api.auth.register(username, email, password);
-      setAuth(res.access_token, res.user);
+      if (res.access_token) {
+        setAuth(res.access_token, res.user);
+      } else {
+        const loginRes = await api.auth.login(email, password);
+        setAuth(loginRes.access_token, loginRes.user);
+      }
       navigate('/dashboard');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Registration failed.';

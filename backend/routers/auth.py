@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 from fastapi import APIRouter, Depends, HTTPException, status, Request, BackgroundTasks
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from database import get_db
 from config import JWT_SECRET
@@ -265,9 +266,9 @@ def google_verify(request: Request, verify_in: schemas.GoogleAuthVerify, db: Ses
     # 1. Check if user already exists by google_id
     user = db.query(models.User).filter(models.User.google_id == google_id).first()
     
-    # 2. Check if user exists by email (link Google ID if found)
+    # 2. Check if user exists by email (link Google ID if found, case-insensitive)
     if not user:
-        user = db.query(models.User).filter(models.User.email == email).first()
+        user = db.query(models.User).filter(func.lower(models.User.email) == email.lower()).first()
         if user:
             user.google_id = google_id
             db.commit()
