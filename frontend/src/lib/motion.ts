@@ -1,7 +1,13 @@
 /**
- * FamDoc Motion System (Apple iOS / visionOS Inspired)
- * Single source of truth for motion design tokens, physics-based springs,
- * and reusable animation variants across the FamDoc application.
+ * FamDoc Motion System (Refined · Compositor-Only · Accessible)
+ * Single source of truth for duration hierarchy, natural physics curves,
+ * and reusable motion variants.
+ *
+ * Rules:
+ * - Animate only compositor properties (`transform`, `opacity`).
+ * - Fast exits (`easeIn`), calm decelerated entrances (`easeOut`).
+ * - Cap stagger sequences <= 180ms total so power users never wait.
+ * - Honored globally via <MotionConfig reducedMotion="user"> in App.tsx.
  */
 
 import { type Transition, type Variants } from 'motion/react';
@@ -10,83 +16,66 @@ import { type Transition, type Variants } from 'motion/react';
 // 1. DESIGN TOKENS
 // ============================================================================
 
-/**
- * Standard duration tokens (seconds for Motion, milliseconds for CSS)
- */
 export const durations = {
-  instant: 0.1,  // 100ms - press feedback, tactile clicks
-  fast: 0.18,    // 180ms - hover, dropdowns, tooltips, small state toggles
-  base: 0.28,    // 280ms - cards, dialogs, modals, toasts
-  slow: 0.42,    // 420ms - page transitions, large sheets, hero reveals
+  instant: 0.09, // 90ms  — press feedback, micro clicks
+  fast: 0.16,    // 160ms — hover, dropdowns, exits, tooltips
+  base: 0.24,    // 240ms — modals, cards, toasts, tabs
+  slow: 0.36,    // 360ms — route switches, capacity bar reveals
 } as const;
 
-/**
- * Apple-calibrated bezier curves and spring physics
- */
 export const easings = {
-  // Standard Apple ease-out: starts fast, lands with natural deceleration
-  easeOut: [0.22, 1, 0.36, 1] as const,
-  // Standard Apple ease-in-out: smooth symmetric acceleration/deceleration
+  // Fast arrival deceleration (elements land calmly)
+  easeOut: [0.16, 1, 0.3, 1] as const,
+  // Subtle departure acceleration (exits feel brisk and responsive)
+  easeIn: [0.7, 0, 0.84, 0] as const,
+  // Balanced standard state morphing
   easeInOut: [0.45, 0, 0.55, 1] as const,
-  // Gentle ease for continuous ambient floating
+  // Gentle continuous curve for hero marketing ambiance only
   ambient: [0.42, 0, 0.58, 1] as const,
 } as const;
 
-/**
- * Spring configurations (no artificial bounce, high physical damping)
- */
 export const springs = {
-  // Default balanced spring for general interface elements
   default: {
     type: 'spring',
-    stiffness: 260,
-    damping: 28,
-    mass: 1,
-  } as Transition,
-
-  // Gentle spring for larger surfaces, modals, and mobile sheets
-  gentle: {
-    type: 'spring',
-    stiffness: 200,
-    damping: 26,
-    mass: 1,
-  } as Transition,
-
-  // Snappy spring for quick responsive feedback (buttons, switches, tabs)
-  snappy: {
-    type: 'spring',
-    stiffness: 400,
-    damping: 30,
-    mass: 0.8,
-  } as Transition,
-
-  // Success celebration spring (subtle controlled overshoot)
-  success: {
-    type: 'spring',
-    stiffness: 300,
-    damping: 20,
+    stiffness: 340,
+    damping: 32,
     mass: 0.9,
   } as Transition,
+
+  gentle: {
+    type: 'spring',
+    stiffness: 260,
+    damping: 30,
+    mass: 1,
+  } as Transition,
+
+  snappy: {
+    type: 'spring',
+    stiffness: 460,
+    damping: 34,
+    mass: 0.75,
+  } as Transition,
+
+  success: {
+    type: 'spring',
+    stiffness: 360,
+    damping: 26,
+    mass: 0.85,
+  } as Transition,
 } as const;
 
-/**
- * Distance & scale constants
- */
 export const transforms = {
-  entryTranslateY: 10,  // Subtle 10px vertical shift
-  hoverLiftY: -2,       // Refined 2px lift on hover
-  pressScale: 0.97,     // iOS tactile press depression
-  modalInitialScale: 0.96, // Crisp modal scale-in
-  staggerInterval: 0.035,  // 35ms between sibling items (capped at 400ms)
+  entryTranslateY: 8,
+  hoverLiftY: -2,
+  pressScale: 0.97,
+  modalInitialScale: 0.96,
+  staggerInterval: 0.028, // Capped quickly for snappy grids
 } as const;
 
 // ============================================================================
-// 2. REUSABLE ANIMATION VARIANTS
+// 2. REUSABLE ANIMATION VARIANTS (GPU Compositor Properties Only)
 // ============================================================================
 
-/**
- * Subtle fade in without translation
- */
 export const fadeInVariants: Variants = {
   initial: { opacity: 0 },
   animate: {
@@ -95,30 +84,24 @@ export const fadeInVariants: Variants = {
   },
   exit: {
     opacity: 0,
-    transition: { duration: durations.instant, ease: easings.easeInOut },
+    transition: { duration: durations.instant, ease: easings.easeIn },
   },
 };
 
-/**
- * Standard iOS calm fade-up with 10px translate
- */
 export const fadeUpVariants: Variants = {
   initial: { opacity: 0, y: transforms.entryTranslateY },
   animate: {
     opacity: 1,
     y: 0,
-    transition: { ...springs.default },
+    transition: { duration: durations.base, ease: easings.easeOut },
   },
   exit: {
     opacity: 0,
     y: -4,
-    transition: { duration: durations.fast, ease: easings.easeInOut },
+    transition: { duration: durations.fast, ease: easings.easeIn },
   },
 };
 
-/**
- * Scale-in for dialogs, cards, and focused overlays
- */
 export const scaleInVariants: Variants = {
   initial: { opacity: 0, scale: transforms.modalInitialScale },
   animate: {
@@ -128,16 +111,13 @@ export const scaleInVariants: Variants = {
   },
   exit: {
     opacity: 0,
-    scale: transforms.modalInitialScale,
-    transition: { duration: durations.fast, ease: easings.easeInOut },
+    scale: 0.97,
+    transition: { duration: durations.fast, ease: easings.easeIn },
   },
 };
 
-/**
- * Page route transition: soft fade with 8px vertical shift
- */
 export const pageTransitionVariants: Variants = {
-  initial: { opacity: 0, y: 8 },
+  initial: { opacity: 0, y: 6 },
   animate: {
     opacity: 1,
     y: 0,
@@ -145,30 +125,29 @@ export const pageTransitionVariants: Variants = {
   },
   exit: {
     opacity: 0,
-    y: -6,
-    transition: { duration: durations.fast, ease: easings.easeInOut },
+    y: -4,
+    transition: { duration: durations.instant, ease: easings.easeIn },
   },
 };
 
 /**
- * Modal dialog & bottom sheet container variants
+ * Pure opacity fade on backdrop (backdrop-filter is set statically in CSS
+ * to avoid costly per-frame compositor blurs on laptops and mobile GPUs).
  */
 export const modalBackdropVariants: Variants = {
-  initial: { opacity: 0, backdropFilter: 'blur(0px)' },
+  initial: { opacity: 0 },
   animate: {
     opacity: 1,
-    backdropFilter: 'blur(12px)',
-    transition: { duration: durations.base, ease: easings.easeOut },
+    transition: { duration: durations.fast, ease: easings.easeOut },
   },
   exit: {
     opacity: 0,
-    backdropFilter: 'blur(0px)',
-    transition: { duration: durations.fast, ease: easings.easeInOut },
+    transition: { duration: durations.instant, ease: easings.easeIn },
   },
 };
 
 export const modalDialogVariants: Variants = {
-  initial: { opacity: 0, scale: 0.96, y: 12 },
+  initial: { opacity: 0, scale: 0.96, y: 10 },
   animate: {
     opacity: 1,
     scale: 1,
@@ -178,16 +157,13 @@ export const modalDialogVariants: Variants = {
   exit: {
     opacity: 0,
     scale: 0.97,
-    y: 8,
-    transition: { duration: durations.fast, ease: easings.easeInOut },
+    y: 6,
+    transition: { duration: durations.fast, ease: easings.easeIn },
   },
 };
 
-/**
- * Mobile Bottom Sheet variants (slides from bottom on mobile)
- */
 export const bottomSheetVariants: Variants = {
-  initial: { y: '100%', opacity: 0.5 },
+  initial: { y: '100%', opacity: 0.6 },
   animate: {
     y: 0,
     opacity: 1,
@@ -196,34 +172,28 @@ export const bottomSheetVariants: Variants = {
   exit: {
     y: '100%',
     opacity: 0,
-    transition: { duration: durations.base, ease: easings.easeInOut },
+    transition: { duration: durations.fast, ease: easings.easeIn },
   },
 };
 
-/**
- * Dropdown Menu variants (origin-aware scale + fade)
- */
 export const dropdownVariants: Variants = {
   initial: { opacity: 0, scale: 0.95, y: -4 },
   animate: {
     opacity: 1,
     scale: 1,
     y: 0,
-    transition: { ...springs.snappy },
+    transition: { duration: durations.fast, ease: easings.easeOut },
   },
   exit: {
     opacity: 0,
-    scale: 0.95,
+    scale: 0.96,
     y: -4,
-    transition: { duration: durations.instant, ease: easings.easeInOut },
+    transition: { duration: durations.instant, ease: easings.easeIn },
   },
 };
 
-/**
- * Toast / Capsule notification variants
- */
 export const toastVariants: Variants = {
-  initial: { opacity: 0, y: 16, scale: 0.96 },
+  initial: { opacity: 0, y: 14, scale: 0.96 },
   animate: {
     opacity: 1,
     y: 0,
@@ -232,99 +202,77 @@ export const toastVariants: Variants = {
   },
   exit: {
     opacity: 0,
-    y: 12,
+    y: 10,
     scale: 0.96,
-    transition: { duration: durations.fast, ease: easings.easeInOut },
+    transition: { duration: durations.fast, ease: easings.easeIn },
   },
 };
 
-/**
- * Staggered container for list items & card grids
- */
 export const staggerContainerVariants: Variants = {
   initial: {},
   animate: {
     transition: {
       staggerChildren: transforms.staggerInterval,
-      delayChildren: 0.02,
+      delayChildren: 0.01,
     },
   },
 };
 
-/**
- * Individual staggered child item
- */
 export const staggerItemVariants: Variants = {
-  initial: { opacity: 0, y: 8 },
+  initial: { opacity: 0, y: 7 },
   animate: {
     opacity: 1,
     y: 0,
-    transition: { ...springs.default },
+    transition: { duration: durations.base, ease: easings.easeOut },
   },
   exit: {
     opacity: 0,
-    y: -4,
-    transition: { duration: durations.fast, ease: easings.easeInOut },
+    y: -3,
+    transition: { duration: durations.instant, ease: easings.easeIn },
   },
 };
 
 /**
- * Subtle floating loop for empty state illustrations (low amplitude 4px)
+ * Calm static settle for empty states in productivity views (no endless bobbing).
+ * Kept exported under original name for compatibility.
  */
 export const emptyStateFloatVariants: Variants = {
-  initial: { y: 0 },
+  initial: { opacity: 0, scale: 0.94 },
   animate: {
-    y: [-3, 3, -3],
-    transition: {
-      duration: 5,
-      ease: easings.ambient,
-      repeat: Infinity,
-      repeatType: 'reverse',
-    },
+    opacity: 1,
+    scale: 1,
+    transition: { duration: durations.base, ease: easings.easeOut },
   },
 };
 
-/**
- * Error shake (subtle 4px horizontal spring)
- */
 export const errorShakeAnimation = {
-  x: [0, -4, 4, -3, 3, -1, 1, 0],
-  transition: { duration: 0.35, ease: easings.easeInOut },
+  x: [0, -4, 4, -3, 3, -1, 0],
+  transition: { duration: 0.32, ease: easings.easeInOut },
 };
 
-/**
- * Tactile button interactions
- */
 export const tactilePress = {
-  whileHover: { y: transforms.hoverLiftY, transition: { duration: durations.fast, ease: easings.easeOut } },
+  whileHover: { y: -1, transition: { duration: durations.fast, ease: easings.easeOut } },
   whileTap: { scale: transforms.pressScale, transition: { duration: durations.instant, ease: easings.easeOut } },
 };
 
-/**
- * Tactile card interactions
- */
 export const tactileCard = {
-  whileHover: { y: -3, transition: { duration: durations.fast, ease: easings.easeOut } },
-  whileTap: { scale: 0.98, transition: { duration: durations.instant, ease: easings.easeOut } },
+  whileHover: { y: transforms.hoverLiftY, transition: { duration: durations.fast, ease: easings.easeOut } },
+  whileTap: { scale: 0.985, transition: { duration: durations.instant, ease: easings.easeOut } },
 };
 
-/**
- * Safe variants helper that respects prefers-reduced-motion
- */
 export function getReducedMotionVariants(variants: Variants, shouldReduceMotion: boolean | null): Variants {
   if (!shouldReduceMotion) return variants;
 
   const reduced: Variants = {};
   for (const [key, val] of Object.entries(variants)) {
     if (typeof val === 'object' && val !== null) {
-      // Retain opacity, zero out transforms
       reduced[key] = {
         ...val,
         x: 0,
         y: 0,
         scale: 1,
         rotate: 0,
-        transition: { duration: durations.fast },
+        transition: { duration: durations.instant },
       };
     } else {
       reduced[key] = val;

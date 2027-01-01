@@ -65,7 +65,7 @@ export function GoogleSignInButton({
     setLoading(true);
     try {
       const res = await api.auth.googleVerify(response.credential, inviteCode);
-      setAuth(res.access_token, res.user);
+      setAuth(res.access_token, res.user, res.session_id);
       navigate('/dashboard');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Google authentication failed.';
@@ -173,7 +173,7 @@ export function GoogleSignInButton({
           width: '100%',
           height: '100%',
           opacity: 0.001,
-          pointerEvents: gisReady && !isIpAddress ? 'auto' : 'none',
+          pointerEvents: gisReady && !isIpAddress && !disabled ? 'auto' : 'none',
           zIndex: 2,
           overflow: 'hidden',
         }}

@@ -1,8 +1,7 @@
 /* ==========================================================================
-   FamDoc Design System - Modern Minimalist Cloud Storage Dashboard
+   FamDoc Design System — Cloud Storage Pool & Quotas
    ========================================================================== */
 
-/* Page Header & Quick Actions */
 .storage-header-container {
   display: flex;
   justify-content: space-between;
@@ -15,22 +14,21 @@
 .storage-header-actions {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.6rem;
+  flex-wrap: wrap;
 }
 
-/* ==========================================================================
-   1. HERO STORAGE POOL SUMMARY CARD
-   ========================================================================== */
+/* 1. Hero Storage Pool Summary Card */
 .storage-hero-card {
   background: var(--surface-card);
   border: 1px solid var(--border-paper);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-xl);
   padding: 1.5rem 1.75rem;
-  margin-bottom: 1.75rem;
-  box-shadow: var(--shadow-sm);
+  margin-bottom: 1.5rem;
+  box-shadow: var(--shadow-sm), var(--card-inner-highlight);
   position: relative;
   overflow: hidden;
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  transition: border-color var(--motion-duration-fast) ease, box-shadow var(--motion-duration-fast) ease;
 }
 
 .storage-hero-card:hover {
@@ -43,8 +41,8 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, #4285F4, #34A853, #FBBC05, #EA4335);
+  height: 3px;
+  background: linear-gradient(90deg, var(--color-primary) 0%, var(--info-sky) 100%);
 }
 
 .storage-hero-header {
@@ -53,17 +51,18 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 1rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1rem;
 }
 
 .storage-hero-title-group {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.7rem;
+  flex-wrap: wrap;
 }
 
 .storage-hero-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--text-ink);
@@ -83,58 +82,44 @@
 }
 
 .hero-metric-label {
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   color: var(--text-ink-muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   font-weight: 600;
 }
 
 .hero-metric-value {
-  font-family: var(--font-mono);
-  font-size: 1.15rem;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
   font-weight: 700;
   color: var(--text-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .hero-metric-value.accent {
-  color: var(--accent-brand);
+  color: var(--color-primary);
 }
 
-/* Hero Progress Bar */
+/* Progress Bar */
 .hero-progress-wrapper {
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.15rem;
 }
 
 .hero-progress-bar-container {
-  background-color: var(--surface-paper-tint, #f1f5f9);
-  border: 1px solid var(--border-paper, #e2e8f0);
-  border-radius: 9999px;
-  height: 12px;
+  background-color: var(--surface-paper-tint);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  height: 10px;
   width: 100%;
   overflow: hidden;
   display: flex;
-  box-shadow: inset 0 1px 2px rgba(0,0,0,0.04);
 }
-
-.storage-progress-segment {
-  height: 100%;
-  transition: width 0.4s ease;
-}
-
-/* Category Colors */
-.storage-segment-video { background-color: var(--cat-video, #ec4899); }
-.storage-segment-image { background-color: var(--cat-images, #0ea5e9); }
-.storage-segment-pdf { background-color: var(--cat-pdfs, #ef4444); }
-.storage-segment-document { background-color: var(--cat-docs, #8b5cf6); }
-.storage-segment-sheet { background-color: var(--cat-sheets, #0d9488); }
-.storage-segment-text { background-color: var(--cat-text, #f59e0b); }
-.storage-segment-other { background-color: var(--cat-other, #64748b); }
 
 .hero-legend-row {
   display: flex;
   align-items: center;
-  gap: 1.25rem;
+  gap: 1rem;
   flex-wrap: wrap;
   margin-top: 0.65rem;
 }
@@ -142,9 +127,10 @@
 .hero-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.38rem;
   font-size: 0.76rem;
   color: var(--text-ink-muted);
+  font-weight: 500;
 }
 
 .hero-legend-dot {
@@ -154,7 +140,7 @@
   flex-shrink: 0;
 }
 
-/* Hero Mode Switcher Footer */
+/* Mode Segmented Control */
 .storage-hero-footer {
   display: flex;
   align-items: center;
@@ -162,51 +148,67 @@
   flex-wrap: wrap;
   gap: 1rem;
   padding-top: 1rem;
-  border-top: 1px solid var(--border-paper-dark, #e2e8f0);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .mode-segmented-control {
   display: inline-flex;
-  background-color: var(--surface-paper-tint, #f1f5f9);
-  border: 1px solid var(--border-paper, #e2e8f0);
-  border-radius: 8px;
+  background-color: var(--surface-paper-tint);
+  border: 1px solid var(--border-paper-dark);
+  border-radius: var(--radius-md);
   padding: 3px;
-  gap: 4px;
+  gap: 3px;
+  flex-wrap: wrap;
 }
 
 .mode-segment-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.4rem 0.85rem;
-  border-radius: 6px;
-  font-size: 0.82rem;
+  padding: 0.42rem 0.85rem;
+  border-radius: 9px;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-ink-muted);
   cursor: pointer;
   border: none;
   background: transparent;
-  transition: all 0.2s ease;
+  transition: color var(--motion-duration-fast) ease;
+}
+
+.mode-segment-btn .mode-segment-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 .mode-segment-btn.active {
-  background-color: var(--surface-card, #ffffff);
-  color: var(--text-ink);
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  color: var(--color-primary);
+}
+
+.mode-segment-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  background: var(--surface-card);
+  box-shadow: var(--shadow-xs);
+  border: 1px solid var(--border-subtle);
+  z-index: 0;
 }
 
 .mode-segment-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* ==========================================================================
-   2. TWO-COLUMN DASHBOARD GRID
-   ========================================================================== */
+/* Two-Column Grid */
 .storage-dashboard-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.5rem;
+  gap: 1.25rem;
   align-items: start;
 }
 
@@ -216,136 +218,62 @@
   }
 }
 
-/* Cards & Panels */
-.storage-panel-card {
-  background: var(--surface-card, #ffffff);
-  border: 1px solid var(--border-paper-dark, #e2e8f0);
-  border-radius: var(--radius-lg, 12px);
-  padding: 1.5rem;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.02);
-}
-
-.storage-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 1.25rem;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
-.storage-panel-title {
-  font-family: var(--font-serif);
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: var(--text-ink);
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-}
-
-/* ==========================================================================
-   3. CONNECTED GOOGLE DRIVE CARDS
-   ========================================================================== */
+/* Drive Cards */
 .account-cards-list {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.85rem;
 }
 
 .account-card {
-  background-color: var(--surface-paper-tint, #f8fafc);
-  border: 1px solid var(--border-paper-dark, #e2e8f0);
-  border-radius: var(--radius-md, 8px);
-  padding: 1.15rem 1.25rem;
-  transition: all 0.2s ease;
-  position: relative;
+  background-color: var(--surface-paper-tint);
+  border: 1px solid var(--border-paper);
+  border-radius: var(--radius-md);
+  padding: 1.05rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  transition: border-color var(--motion-duration-fast) ease, background-color var(--motion-duration-fast) ease, box-shadow var(--motion-duration-fast) ease;
 }
 
 .account-card:hover {
-  background-color: var(--surface-card, #ffffff);
-  border-color: var(--accent-brand, #3b82f6);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+  background-color: var(--surface-card);
+  border-color: var(--card-glow-border);
+  box-shadow: var(--shadow-sm);
 }
 
-.account-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 0.75rem;
-  margin-bottom: 0.6rem;
-}
-
-.account-title-group {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-}
-
-.account-email {
-  font-weight: 600;
-  font-size: 0.9rem;
-  color: var(--text-ink, #1e293b);
-}
-
-.account-label-tag {
-  font-size: 0.74rem;
-  padding: 0.15rem 0.45rem;
-  background-color: rgba(66, 133, 244, 0.08);
-  border: 1px solid rgba(66, 133, 244, 0.2);
-  border-radius: 4px;
-  color: #1d4ed8;
-  font-weight: 600;
-}
-
-/* Member Attribution Chip */
-.member-attribution-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  background: linear-gradient(135deg, rgba(66, 133, 244, 0.08), rgba(99, 102, 241, 0.1));
-  border: 1px solid rgba(66, 133, 244, 0.2);
-  border-radius: 9999px;
-  padding: 0.2rem 0.55rem 0.2rem 0.25rem;
-  font-size: 0.76rem;
-  color: var(--text-ink);
-  font-weight: 500;
-}
-
-.member-avatar-circle {
-  width: 18px;
-  height: 18px;
+.account-google-badge {
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #4285F4, #6366F1);
-  color: #ffffff;
+  background-color: var(--color-primary-container);
+  border: 1px solid rgba(var(--accent-brand-rgb), 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.62rem;
-  font-weight: 700;
-  text-transform: uppercase;
   flex-shrink: 0;
-}
-
-.member-unassigned-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  background-color: var(--surface-paper-tint);
-  border: 1px dashed var(--border-paper-dark);
-  border-radius: 9999px;
-  padding: 0.15rem 0.5rem;
-  font-size: 0.74rem;
-  color: var(--text-ink-muted);
 }
 
 /* Status Badges */
 .status-badge-active {
-  background-color: #dcfce7;
-  color: #166534;
+  background-color: var(--success-sage-light);
+  color: var(--success-sage-dark);
+  border: 1px solid var(--success-sage-border);
   padding: 0.18rem 0.55rem;
-  border-radius: 9999px;
+  border-radius: var(--radius-full);
+  font-size: 0.72rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.status-badge-warning {
+  background-color: var(--warning-amber-light);
+  color: var(--warning-amber);
+  border: 1px solid var(--warning-amber-border);
+  padding: 0.18rem 0.55rem;
+  border-radius: var(--radius-full);
   font-size: 0.72rem;
   font-weight: 600;
   display: inline-flex;
@@ -354,10 +282,11 @@
 }
 
 .status-badge-error {
-  background-color: #fee2e2;
-  color: #991b1b;
+  background-color: var(--warning-red-light);
+  color: var(--warning-red-dark);
+  border: 1px solid var(--warning-red-border);
   padding: 0.18rem 0.55rem;
-  border-radius: 9999px;
+  border-radius: var(--radius-full);
   font-size: 0.72rem;
   font-weight: 600;
   display: inline-flex;
@@ -365,158 +294,23 @@
   gap: 0.3rem;
 }
 
-.status-badge-disconnecting {
-  background-color: #fef3c7;
-  color: #92400e;
-  padding: 0.18rem 0.55rem;
-  border-radius: 9999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.account-quota-bar-container {
-  height: 6px;
-  background-color: var(--border-paper, #e2e8f0);
-  border-radius: 3px;
-  overflow: hidden;
-  margin: 0.4rem 0;
-}
-
-.account-quota-fill {
-  height: 100%;
-  background-color: #4285F4;
-  transition: width 0.3s ease;
-}
-
-.account-card-actions {
-  display: flex;
-  gap: 0.45rem;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-top: 0.75rem;
-}
-
-/* ==========================================================================
-   4. FAMILY CONTRIBUTORS ROSTER (RIGHT PANEL)
-   ========================================================================== */
-.contributors-roster-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.contributor-list-item {
-  background-color: var(--surface-paper-tint, #f8fafc);
-  border: 1px solid var(--border-paper-dark, #e2e8f0);
-  border-radius: var(--radius-md, 8px);
-  padding: 0.85rem 1rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  transition: transform 0.15s ease, border-color 0.15s ease;
-}
-
-.contributor-list-item:hover {
-  transform: translateX(2px);
-  border-color: var(--accent-brand);
-}
-
-.contributor-list-item.active {
-  border-left: 3px solid var(--color-primary, #1D4ED8);
-}
-
-.contributor-list-item.shared {
-  border-left: 3px solid var(--border-paper-dark);
-}
-
-.contributor-user-group {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-}
-
-.contributor-avatar-large {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #3b82f6, #8b5cf6);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.contributor-name {
-  font-weight: 600;
-  font-size: 0.85rem;
-  color: var(--text-ink);
-}
-
-.contributor-email {
-  font-size: 0.74rem;
-  color: var(--text-ink-muted);
-}
-
-.contributor-status-badge {
-  font-size: 0.7rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: 9999px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.contributor-status-badge.connected {
-  background-color: var(--success-sage-container, #ecfdf5);
-  color: var(--success-sage-text, #065f46);
-  border: 1px solid var(--success-sage-border, #a7f3d0);
-}
-
-.contributor-status-badge.shared {
-  background-color: var(--surface-paper-tint);
-  color: var(--text-ink-muted);
-  border: 1px solid var(--border-paper);
-}
-
-/* ==========================================================================
-   5. OAUTH CONFIGURATION COLLAPSIBLE / DRAWER
-   ========================================================================== */
-.oauth-config-drawer {
-  display: none;
-  background-color: var(--surface-card, #ffffff);
-  border: 1px solid var(--border-paper-dark, #e2e8f0);
-  border-radius: var(--radius-lg, 12px);
-  padding: 1.5rem;
-  margin-bottom: 1.75rem;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
-}
-
-.oauth-config-drawer.open {
-  display: block;
-}
-
-/* Cloud Storage Table Badge on Family Page */
+/* Member Cloud Badges */
 .cloud-member-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.32rem;
   padding: 0.2rem 0.6rem;
-  border-radius: 6px;
-  font-size: 0.78rem;
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .cloud-member-badge.active {
-  background-color: var(--success-sage-container, #f0fdf4);
-  color: var(--success-sage-text, #15803d);
-  border: 1px solid var(--success-sage-border, #bbf7d0);
+  background-color: var(--success-sage-light);
+  color: var(--success-sage-dark);
+  border: 1px solid var(--success-sage-border);
 }
 
 .cloud-member-badge.none {
@@ -525,132 +319,80 @@
   border: 1px solid var(--border-paper);
 }
 
-.family-storage-summary-banner {
-  background: linear-gradient(135deg, rgba(66, 133, 244, 0.07), rgba(99, 102, 241, 0.08));
-  border: 1px solid rgba(66, 133, 244, 0.2);
-  border-radius: var(--radius-md, 8px);
-  padding: 0.9rem 1.25rem;
+/* Contributors List */
+.contributors-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.contributor-list-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.78rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-paper-tint);
+  border: 1px solid var(--border-paper);
+  transition: border-color var(--motion-duration-fast) ease, background-color var(--motion-duration-fast) ease;
+}
+
+.contributor-list-item:hover {
+  border-color: var(--card-glow-border);
+  background: var(--surface-card);
+}
+
+/* OAuth Drawer */
+.oauth-config-drawer {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-paper-dark);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
   margin-bottom: 1.5rem;
+  box-shadow: var(--shadow-sm), var(--card-inner-highlight);
+}
+
+.credentials-dropzone {
+  border: 1.5px dashed var(--border-paper-dark);
+  border-radius: var(--radius-md);
+  padding: 1.35rem;
+  text-align: center;
+  background-color: var(--surface-paper-tint);
+  cursor: pointer;
+  transition: border-color var(--motion-duration-fast) ease, background-color var(--motion-duration-fast) ease;
+  margin-bottom: 1.25rem;
+}
+
+.credentials-dropzone:hover {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-container);
+}
+
+.uri-copy-container {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--surface-card);
+  border: 1px solid var(--border-paper);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.79rem;
+  color: var(--text-ink);
+  word-break: break-all;
+}
+
+.family-storage-summary-banner {
+  background: var(--surface-paper-tint);
+  border: 1px solid var(--border-paper);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1.15rem;
+  margin-bottom: 1.25rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.75rem;
 }
-
-/* ==========================================================================
-   6. CREDENTIALS JSON DROPZONE & DIRECT COPY URI
-   ========================================================================== */
-.credentials-dropzone {
-  border: 2px dashed var(--border-paper-dark, #cbd5e1);
-  border-radius: var(--radius-md, 8px);
-  padding: 1.25rem;
-  text-align: center;
-  background-color: var(--surface-paper-tint, #f8fafc);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  margin-bottom: 1.25rem;
-}
-
-.credentials-dropzone:hover,
-.credentials-dropzone.dragover {
-  border-color: #4285F4;
-  background-color: rgba(66, 133, 244, 0.04);
-}
-
-.credentials-dropzone-icon {
-  font-size: 1.75rem;
-  color: #4285F4;
-  margin-bottom: 0.4rem;
-}
-
-.uri-copy-container {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  background: var(--surface-paper-tint, #f1f5f9);
-  border: 1px solid var(--border-paper, #e2e8f0);
-  border-radius: var(--radius-sm, 6px);
-  padding: 0.45rem 0.75rem;
-  margin-top: 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  color: var(--text-ink);
-  word-break: break-all;
-}
-
-.oauth-server-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  background-color: var(--success-sage-container, #ecfdf5);
-  color: var(--success-sage-text, #065f46);
-  border: 1px solid var(--success-sage-border, #a7f3d0);
-  border-radius: 9999px;
-  padding: 0.2rem 0.6rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-/* ==========================================================================
-   7. MEMBER STORAGE SELF-SERVICE CARD (FOR NON-ADMINS & PROFILE)
-   ========================================================================== */
-.member-self-storage-card {
-  background: var(--surface-card, #ffffff);
-  border: 1px solid var(--border-paper-dark, #e2e8f0);
-  border-radius: var(--radius-lg, 12px);
-  padding: 1.5rem 1.75rem;
-  margin-bottom: 1.5rem;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
-  position: relative;
-  overflow: hidden;
-}
-
-.member-self-storage-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  width: 4px;
-  background: linear-gradient(180deg, #4285F4, #34A853);
-}
-
-.member-storage-hero-flex {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1.25rem;
-}
-
-/* ==========================================================================
-   8. STORAGE INVITE MODAL
-   ========================================================================== */
-.storage-modal-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-  padding: 1rem;
-}
-
-.storage-modal-box {
-  background: var(--surface-card, #ffffff);
-  border: 1px solid var(--border-paper-dark, #e2e8f0);
-  border-radius: var(--radius-lg, 12px);
-  max-width: 520px;
-  width: 100%;
-  padding: 1.75rem;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-  position: relative;
-}
-
-

@@ -1,71 +1,73 @@
 /* ==========================================================================
-   FamDoc Design System - Reusable Core Components (Android Material 3)
+   FamDoc Design System — Reusable Core Components
    ========================================================================== */
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.6rem;
-  padding: 0 1.5rem;
-  height: var(--btn-height-secondary, 44px);
+  gap: 0.5rem;
+  padding: 0 1.25rem;
+  height: var(--btn-height-secondary, 42px);
   font-family: var(--font-sans);
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   font-weight: 600;
-  border-radius: var(--radius-md, 12px);
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   cursor: pointer;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+  white-space: nowrap;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) ease, border-color var(--motion-duration-fast) ease, color var(--motion-duration-fast) ease, opacity var(--motion-duration-fast) ease;
   outline: none;
   text-decoration: none;
 }
 
 .btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn:active:not(:disabled) {
   transform: scale(0.97);
-  box-shadow: var(--shadow-sm);
   transition-duration: var(--motion-duration-instant);
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
-/* Primary Button (Matches Android RoyalBlue / DarkPrimary) */
+/* Primary Button — Cohesive Royal Blue with Crisp White Text in Both Themes */
 .btn-primary {
-  height: var(--btn-height-primary, 52px);
+  height: var(--btn-height-primary, 46px);
   background: var(--accent-gradient);
   color: #FFFFFF;
-  box-shadow: var(--accent-shadow);
+  box-shadow: var(--accent-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   border: none;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-gradient-hover);
-  box-shadow: 0 6px 20px rgba(var(--accent-brand-rgb), 0.4);
+  box-shadow: 0 8px 20px -4px rgba(29, 78, 216, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  color: #FFFFFF;
 }
 
 [data-theme="dark"] .btn-primary {
-  background: var(--color-primary);
-  color: #000000;
-  font-weight: 800;
+  background: linear-gradient(135deg, #2563EB 0%, #3B82F6 100%);
+  color: #FFFFFF;
+  font-weight: 600;
 }
 
 [data-theme="dark"] .btn-primary:hover:not(:disabled) {
-  background: var(--color-primary-light);
-  color: #000000;
+  background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%);
+  color: #FFFFFF;
 }
 
 .btn-secondary {
   background-color: var(--surface-card);
-  border-color: var(--border-paper);
+  border-color: var(--border-paper-dark);
   color: var(--text-ink);
+  box-shadow: var(--shadow-xs);
 }
 
 .btn-secondary:hover:not(:disabled) {
@@ -76,106 +78,176 @@
 
 .btn-danger {
   background-color: var(--warning-red);
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.25);
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px -2px rgba(220, 38, 38, 0.28);
 }
 
 .btn-danger:hover:not(:disabled) {
   background-color: var(--warning-red-hover);
-  box-shadow: 0 6px 16px rgba(239, 68, 68, 0.4);
+  box-shadow: 0 6px 16px -2px rgba(220, 38, 38, 0.38);
+  color: #FFFFFF;
+}
+
+.btn-danger-ghost {
+  background-color: transparent;
+  color: var(--warning-red);
+  border-color: var(--warning-red-border);
+  box-shadow: none;
+}
+
+.btn-danger-ghost:hover:not(:disabled) {
+  background-color: var(--warning-red-light);
+  border-color: var(--warning-red);
+  color: var(--warning-red-dark);
+  box-shadow: none;
+}
+
+.btn-sm {
+  height: 34px;
+  padding: 0 0.85rem;
+  font-size: 0.8rem;
+  border-radius: 10px;
 }
 
 .btn-compact {
-  height: var(--btn-height-compact, 38px);
-  padding: 0 1.1rem;
-  font-size: 0.85rem;
+  height: var(--btn-height-compact, 36px);
+  padding: 0 1rem;
+  font-size: 0.84rem;
 }
 
 .btn-text {
   background: transparent;
   color: var(--text-ink-muted);
-  padding: 0.5rem;
+  padding: 0.45rem 0.65rem;
   height: auto;
+  border: none;
 }
 
 .btn-text:hover:not(:disabled) {
   color: var(--color-primary);
   background-color: var(--color-primary-container);
+  box-shadow: none;
+  transform: none;
 }
 
 /* Forms & Controls */
 .form-group {
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.25rem;
   text-align: left;
 }
 
 .form-label {
   display: block;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 600;
-  margin-bottom: 0.5rem;
-  color: var(--text-ink);
-  letter-spacing: 0.2px;
+  margin-bottom: 0.4rem;
+  color: var(--text-ink-secondary);
+  letter-spacing: 0.005em;
 }
 
 .form-control {
   width: 100%;
-  padding: 0 1.1rem;
-  height: 46px;
+  padding: 0 0.95rem;
+  height: 44px;
   font-family: var(--font-sans);
-  font-size: 0.95rem;
-  border: 1px solid var(--border-paper);
-  border-radius: var(--radius-md, 12px);
+  font-size: 0.92rem;
+  border: 1px solid var(--border-paper-dark);
+  border-radius: var(--radius-md);
   background-color: var(--surface-paper-tint);
   color: var(--text-ink);
-  transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  transition: background-color var(--motion-duration-fast) ease, border-color var(--motion-duration-fast) ease, box-shadow var(--motion-duration-fast) ease;
   outline: none;
-  box-sizing: border-box;
+}
+
+.form-control::placeholder {
+  color: var(--text-ink-tertiary);
 }
 
 textarea.form-control {
   height: auto;
-  padding: 0.8rem 1.1rem;
+  padding: 0.75rem 0.95rem;
+}
+
+.form-control:hover:not(:disabled):not(:focus) {
+  border-color: var(--text-ink-tertiary);
 }
 
 .form-control:focus {
   border-color: var(--color-primary);
   background-color: var(--surface-card);
-  box-shadow: 0 0 0 3.5px rgba(var(--accent-brand-rgb), 0.18);
+  box-shadow: var(--focus-ring);
 }
 
-/* Badges / Tags */
+/* Password Strength Meter */
+.password-strength-meter {
+  margin-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.password-strength-bars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.3rem;
+}
+
+.password-strength-bar {
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--surface-paper-hover);
+  transition: background-color 0.2s ease;
+}
+
+.password-strength-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.74rem;
+  color: var(--text-ink-muted);
+}
+
+/* Badges / Tags (Clean Sans-Serif — Monospace Reserved for Technical Codes!) */
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.25rem 0.7rem;
+  gap: 0.3rem;
+  padding: 0.2rem 0.6rem;
   font-size: 0.72rem;
-  font-weight: 700;
-  border-radius: var(--radius-pill, 28px);
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  font-weight: 600;
+  border-radius: var(--radius-full);
+  font-family: var(--font-sans);
+  letter-spacing: 0.015em;
+  white-space: nowrap;
 }
 
 .badge-primary {
   background-color: var(--color-primary-container);
-  color: var(--color-primary);
-  border: 1px solid rgba(var(--accent-brand-rgb), 0.18);
+  color: var(--color-on-primary-container);
+  border: 1px solid rgba(var(--accent-brand-rgb), 0.2);
+}
+
+.badge-secondary {
+  background-color: var(--surface-paper-tint);
+  color: var(--text-ink-muted);
+  border: 1px solid var(--border-paper);
 }
 
 .badge-success {
-  background-color: var(--success-sage-light, rgba(16, 185, 129, 0.15));
-  color: var(--success-sage-dark, #065F46);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background-color: var(--success-sage-light);
+  color: var(--success-sage-dark);
+  border: 1px solid var(--success-sage-border);
 }
 
-[data-theme="dark"] .badge-success {
-  color: var(--success-sage, #34D399);
+.badge-warning {
+  background-color: var(--warning-amber-light);
+  color: var(--warning-amber);
+  border: 1px solid var(--warning-amber-border);
 }
 
 .badge-danger {
   background-color: var(--warning-red-light);
-  color: var(--warning-red);
+  color: var(--warning-red-dark);
   border: 1px solid var(--warning-red-border);
 }
 
@@ -186,38 +258,38 @@ textarea.form-control {
 }
 
 .icon-chip {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-md, 12px);
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   background-color: var(--color-primary-container);
   color: var(--color-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.05rem;
-  border: 1px solid rgba(var(--accent-brand-rgb), 0.15);
+  font-size: 1rem;
+  border: 1px solid rgba(var(--accent-brand-rgb), 0.14);
   flex-shrink: 0;
 }
 
 .icon-chip.lg {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-lg, 16px);
-  font-size: 1.25rem;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-lg);
+  font-size: 1.2rem;
 }
 
-/* Alerts & Warnings */
+/* Alerts & Banners */
 .famdoc-alert {
-  padding: 1.1rem 1.4rem;
+  padding: 0.9rem 1.15rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-paper);
   background-color: var(--surface-alert-info);
   color: var(--text-ink);
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.25rem;
   display: flex;
   align-items: flex-start;
-  gap: 0.85rem;
-  font-size: 0.9rem;
+  gap: 0.7rem;
+  font-size: 0.87rem;
   line-height: 1.5;
 }
 
@@ -233,13 +305,7 @@ textarea.form-control {
   color: var(--success-sage-dark);
 }
 
-.famdoc-alert i {
-  font-size: 1.1rem;
-  margin-top: 0.15rem;
-  flex-shrink: 0;
-}
-
-/* Loading Skeletons (Smooth Shimmer Wave matching Android rememberShimmerBrush) */
+/* Loading Skeletons */
 .fd-skel {
   background: linear-gradient(
     90deg,
@@ -248,7 +314,7 @@ textarea.form-control {
     var(--shimmer-base) 75%
   );
   background-size: 200% 100%;
-  animation: fdShimmer 1.3s infinite linear;
+  animation: fdShimmer 1.35s infinite linear;
   display: inline-block;
 }
 
@@ -277,59 +343,17 @@ textarea.form-control {
 }
 
 .skel-row {
-  padding: 0.95rem 1.4rem;
-  gap: 1.25rem;
+  padding: 0.9rem 1.25rem;
+  gap: 1rem;
   border: 1px solid var(--border-paper);
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   background-color: var(--surface-card);
-  margin-bottom: 0.6rem;
-  cursor: default;
+  margin-bottom: 0.5rem;
 }
 
-.skel-actions {
-  display: flex;
-  gap: 0.5rem;
-  flex-shrink: 0;
-}
-
-.skel-btn {
-  border-radius: var(--radius-md);
-  background-color: var(--surface-paper-tint);
-  height: 32px;
-  width: 80px;
-}
-
-.skel-badge {
-  height: 20px;
-  width: 60px;
-  border-radius: 50px;
-  background-color: var(--surface-paper-tint);
-}
-
-.skel-block-large {
-  height: 52px;
-  width: 100%;
-  border-radius: var(--radius-md);
-  background-color: var(--surface-paper-tint);
-}
-
-.fd-skel-vault-item {
-  background-color: var(--surface-card);
-  border: 1px solid var(--border-paper);
-  border-radius: var(--radius-md);
-  padding: 1.5rem;
-  display: flex;
-  position: relative;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  aspect-ratio: 1 / 1.05;
-  justify-content: center;
-}
-
-/* Multi-Select & Bulk Actions Styling */
+/* Multi-Select Checkboxes */
 .fd-select-checkbox-container {
   display: inline-block;
   vertical-align: middle;
@@ -357,18 +381,22 @@ textarea.form-control {
   height: 20px;
   width: 20px;
   background-color: var(--surface-card);
-  border: 2.2px solid var(--border-paper-dark);
+  border: 1.8px solid var(--border-paper-dark);
   border-radius: 6px;
-  transition: all 0.2s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .fd-select-checkbox-container:hover input ~ .fd-select-checkmark {
-  border-color: var(--accent-brand);
+  border-color: var(--color-primary);
+}
+
+.fd-select-checkbox-container input:focus-visible ~ .fd-select-checkmark {
+  box-shadow: var(--focus-ring);
 }
 
 .fd-select-checkbox-container input:checked ~ .fd-select-checkmark {
-  background-color: var(--accent-brand);
-  border-color: var(--accent-brand);
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
 .fd-select-checkmark::after {
@@ -379,7 +407,7 @@ textarea.form-control {
   top: 2px;
   width: 5px;
   height: 10px;
-  border: solid white;
+  border: solid #FFFFFF;
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
@@ -388,93 +416,74 @@ textarea.form-control {
   display: block;
 }
 
-/* Grid checkbox position */
 .items-grid .fd-select-checkbox-container {
   position: absolute;
   top: 0.65rem;
   left: 0.65rem;
   z-index: 15;
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.16s ease;
   margin-right: 0;
 }
 
 .items-grid .vault-item:hover .fd-select-checkbox-container,
+.items-grid .vault-item:focus-within .fd-select-checkbox-container,
 .items-grid .vault-item:has(input:checked) .fd-select-checkbox-container {
   opacity: 1;
 }
 
-.vault-item:has(input:checked) {
-  border-color: var(--accent-brand) !important;
-  background-color: var(--accent-brand-light) !important;
+.vault-item:has(input:checked),
+.vault-item.selected {
+  border-color: var(--color-primary) !important;
+  background-color: var(--color-primary-container) !important;
 }
 
-.items-grid .vault-item:has(input:checked)::before {
-  border-color: var(--accent-brand) !important;
-  background-color: var(--accent-brand-light) !important;
-}
-
-.items-grid .vault-item:has(input:checked)::after {
-  border-color: var(--accent-brand) !important;
-}
-
-/* Floating Bulk Actions Bar at the bottom */
+/* Floating Bulk Actions Bar */
 .bulk-actions-bar {
   position: fixed;
-  bottom: 2rem;
+  bottom: 1.75rem;
   left: 50%;
-  transform: translate(-50%, calc(100% + 3rem));
-  background: var(--surface-card);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  background: var(--surface-elevated);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--border-paper-dark);
-  border-radius: var(--radius-lg);
-  padding: 0.9rem 1.75rem;
+  border-radius: var(--radius-full);
+  padding: 0.6rem 0.75rem 0.6rem 1.35rem;
   display: flex;
   align-items: center;
-  gap: 1.75rem;
-  box-shadow: 0 16px 40px rgba(0,0,0,0.12);
+  gap: 1.25rem;
+  box-shadow: var(--shadow-xl), var(--card-inner-highlight);
   z-index: 1000;
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform;
-}
-
-.bulk-actions-bar.show {
-  transform: translate(-50%, 0);
 }
 
 .bulk-selected-count {
-  font-family: var(--font-sans);
   font-weight: 700;
-  font-size: 0.95rem;
+  font-size: 0.86rem;
   color: var(--text-ink);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .bulk-action-buttons {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.45rem;
 }
 
 .bulk-action-buttons .btn {
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
+  height: 36px;
+  padding: 0 0.9rem;
+  font-size: 0.82rem;
+  border-radius: var(--radius-full);
 }
 
 @media (max-width: 768px) {
   .bulk-actions-bar {
-    width: 90%;
+    width: calc(100% - 1.5rem);
     flex-direction: column;
-    gap: 0.85rem;
-    padding: 1rem;
-    bottom: calc(var(--bottom-nav-height) + 1rem);
-    transform: translate(-50%, calc(100% + var(--bottom-nav-height) + 2rem));
-  }
-  .bulk-actions-bar.show {
-    transform: translate(-50%, 0);
+    gap: 0.65rem;
+    padding: 0.9rem 1rem;
+    border-radius: var(--radius-xl);
+    bottom: calc(var(--bottom-nav-height) + 0.75rem);
   }
   .bulk-action-buttons {
     width: 100%;
@@ -486,207 +495,48 @@ textarea.form-control {
   }
 }
 
-/* FamDoc Standardized Card Component (Matches Android CardElevation & Glow) */
+/* Standardized FamDoc Card Surface (Directional Specular Highlight) */
 .famdoc-card {
   background-color: var(--surface-card);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--border-paper);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-lg);
   padding: 1.5rem;
-  box-shadow: var(--shadow-sm), var(--card-inner-highlight, inset 0 1px 0 rgba(255, 255, 255, 0.85));
-  transition: var(--transition-smooth);
+  box-shadow: var(--shadow-sm), var(--card-inner-highlight);
+  transition: border-color var(--motion-duration-fast) ease, box-shadow var(--motion-duration-fast) ease;
 }
 
-.famdoc-card:hover {
-  border-color: var(--card-glow-border);
+.famdoc-card-header {
+  margin-bottom: 1rem;
 }
 
-/* Floating Action Button (Matches Android FloatingActionButton in VaultScreen.kt) */
-.famdoc-fab {
-  position: fixed;
-  bottom: calc(var(--bottom-nav-height, 68px) + 16px);
-  right: 20px;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-xl, 20px);
-  background: var(--color-primary);
-  color: #FFFFFF;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.35rem;
-  box-shadow: var(--shadow-fab);
-  border: none;
-  cursor: pointer;
-  z-index: 999;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) ease;
-  text-decoration: none;
+.famdoc-card-title {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text-ink);
+  letter-spacing: -0.015em;
+  margin: 0;
 }
 
-.famdoc-fab:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 28px rgba(29, 78, 216, 0.40);
-}
-
-.famdoc-fab:active {
-  transform: scale(0.96);
-  transition-duration: var(--motion-duration-instant);
-}
-
-/* Hide Floating Action Button & Bulk Actions when Drawer is open */
+/* Hide floating controls when drawer opens */
 body.drawer-open .famdoc-fab,
 body.drawer-open .bulk-actions-bar {
-  transform: scale(0.7) translateY(160%) !important;
   opacity: 0 !important;
   pointer-events: none !important;
-  transition: transform 0.25s ease, opacity 0.2s ease !important;
 }
 
 @media (max-width: 576px) {
   .famdoc-card {
-    padding: 1.25rem;
+    padding: 1.15rem;
   }
 }
 
-/* Consistency override for autofilled inputs to match theme */
+/* Autofill consistency */
 input:-webkit-autofill,
-input:-webkit-autofill:hover, 
-input:-webkit-autofill:focus, 
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
 input:-webkit-autofill:active {
   -webkit-box-shadow: 0 0 0 1000px var(--surface-paper-tint) inset !important;
   -webkit-text-fill-color: var(--text-ink) !important;
   transition: background-color 5000s ease-in-out 0s;
 }
-
-[data-theme="dark"] input:-webkit-autofill,
-[data-theme="dark"] input:-webkit-autofill:hover,
-[data-theme="dark"] input:-webkit-autofill:focus,
-[data-theme="dark"] input:-webkit-autofill:active {
-  -webkit-box-shadow: 0 0 0 1000px var(--surface-paper-tint) inset !important;
-  -webkit-text-fill-color: var(--text-ink) !important;
-}
-
-/* ==========================================================================
-   Backend Connection Indicator Pill
-   ========================================================================== */
-#famdoc-connection-indicator {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 10000;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 16px;
-  border-radius: 50px;
-  font-family: var(--font-sans);
-  font-size: 0.8rem;
-  font-weight: 600;
-  box-shadow: var(--shadow-md);
-  border: 1px solid var(--border-paper);
-  background-color: var(--surface-card);
-  color: var(--text-ink);
-  transition: opacity 0.3s var(--transition-smooth), transform 0.3s var(--transition-smooth);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  pointer-events: auto;
-}
-
-body:not(.layout-active) #famdoc-connection-indicator {
-  top: auto;
-  bottom: 20px;
-  right: 20px;
-  box-shadow: var(--shadow-lg);
-}
-
-#famdoc-connection-indicator.hidden {
-  opacity: 0;
-  transform: translateY(-10px);
-  pointer-events: none;
-}
-
-/* Status Dot with pulse transitions */
-#famdoc-connection-indicator .status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  transition: background-color 0.3s ease;
-}
-
-@keyframes indicatorDotPulse {
-  0% { transform: scale(0.95); opacity: 0.6; }
-  50% { transform: scale(1.15); opacity: 1; }
-  100% { transform: scale(0.95); opacity: 0.6; }
-}
-
-#famdoc-connection-indicator.state-connecting .status-dot,
-#famdoc-connection-indicator.state-slow .status-dot {
-  background-color: #f59e0b; /* Amber/Orange */
-  animation: indicatorDotPulse 1.4s infinite ease-in-out;
-}
-
-#famdoc-connection-indicator.state-connected .status-dot {
-  background-color: var(--success-sage); /* Sage Green */
-}
-
-#famdoc-connection-indicator.state-offline .status-dot,
-#famdoc-connection-indicator.state-error .status-dot {
-  background-color: var(--warning-red); /* Warning Red */
-  animation: indicatorDotPulse 1.6s infinite ease-in-out;
-}
-
-/* Status retry action button */
-#famdoc-connection-indicator .status-retry-btn {
-  background: transparent;
-  border: none;
-  color: var(--accent-brand);
-  cursor: pointer;
-  padding: 0 4px;
-  font-size: 0.8rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: color 0.2s ease, transform 0.2s ease;
-  outline: none;
-}
-
-#famdoc-connection-indicator .status-retry-btn:hover {
-  color: var(--accent-brand-hover);
-  transform: rotate(45deg);
-}
-
-#famdoc-connection-indicator .status-retry-btn:active {
-  transform: scale(0.9) rotate(90deg);
-}
-
-/* Responsive adjustment for Mobile view inside the header */
-@media (max-width: 768px) {
-  body:not(.layout-active) #famdoc-connection-indicator {
-    top: auto;
-    bottom: 16px;
-    right: 16px;
-    box-shadow: var(--shadow-lg);
-  }
-
-  body.layout-active #famdoc-connection-indicator {
-    top: 12px;
-    right: 110px;
-    z-index: 105; /* Above mobile header glass */
-    box-shadow: none;
-    border-color: transparent;
-    background-color: transparent;
-    padding: 6px 0;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  body.layout-active #famdoc-connection-indicator .status-text {
-    max-width: 90px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-

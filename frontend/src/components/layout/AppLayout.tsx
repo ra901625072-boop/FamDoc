@@ -1,13 +1,36 @@
 import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
+import { PanelLeft, PanelLeftClose, Volume2, VolumeX } from 'lucide-react';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { api } from '../../api/client';
 import { useCurrentUser } from '../../api/hooks';
 import { useThemeStore } from '../../stores/useThemeStore';
+import { useSoundStore } from '../../stores/useSoundStore';
+import { playSound } from '../../lib/sound';
 import { SegmentedThemeSelector } from '../common/SegmentedThemeSelector';
 import { ConnectionPill } from '../common/ConnectionPill';
+import { SoundToggle } from '../common/SoundToggle';
+import { ThemeToggle } from '../common/ThemeToggle';
 import { UploadCard } from '../common/UploadCard';
-import { pageTransitionVariants, springs } from '../../lib/motion';
+import { pageTransitionVariants, modalBackdropVariants, springs, durations, easings } from '../../lib/motion';
+
+const NAV_ITEMS = [
+  { label: 'Dashboard', to: '/dashboard', iconClass: 'fas fa-th-large', subtitle: 'Overview & activity' },
+  { label: 'Shared Vault', to: '/vault', iconClass: 'fas fa-folder', subtitle: 'Family documents' },
+  { label: 'Family Group', to: '/family', iconClass: 'fas fa-users', subtitle: 'Members & invite code' },
+  { label: 'Cloud Storage', to: '/storage', iconClass: 'fas fa-cloud', id: 'sidebar-storage-link', subtitle: 'Pooled Drive quotas' },
+  { label: 'Recycle Bin', to: '/trash', iconClass: 'fas fa-trash-alt', subtitle: 'Recover deleted items' },
+  { label: 'Profile & Security', to: '/profile', iconClass: 'fas fa-user-shield', subtitle: 'Account & vault pass' },
+];
+
+const BOTTOM_NAV_ITEMS = [
+  { label: 'Home', to: '/dashboard', iconClass: 'fas fa-th-large' },
+  { label: 'Vault', to: '/vault', iconClass: 'fas fa-folder' },
+  { label: 'Family', to: '/family', iconClass: 'fas fa-users' },
+  { label: 'Trash', to: '/trash', iconClass: 'fas fa-trash-alt' },
+  { label: 'Profile', to: '/profile', iconClass: 'fas fa-user' },
+];
 
 export function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -18,13 +41,14 @@ export function AppLayout() {
   const { logout } = useAuthStore();
   const { data: user } = useCurrentUser();
   const { theme, toggleTheme } = useThemeStore();
+  const { enabled: soundEnabled, volume: soundVolume, setVolume: setSoundVolume, toggleEnabled: toggleSound } = useSoundStore();
   const navigate = useNavigate();
   const location = useLocation();
 
+  const currentNav = NAV_ITEMS.find((item) => location.pathname.startsWith(item.to)) ?? NAV_ITEMS[0];
+
   useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 10);
-    };
+    const handleScroll = () => setIsScrolled(window.scrollY > 8);
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
@@ -41,133 +65,135 @@ export function AppLayout() {
 
   useEffect(() => {
     document.body.classList.toggle('drawer-open', mobileMenuOpen);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && mobileMenuOpen) setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.classList.remove('drawer-open');
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [mobileMenuOpen]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    playSound('warning');
+    await api.auth.logout();
     logout();
     navigate('/login');
   };
 
-  const navItems = [
-    { label: 'Dashboard', to: '/dashboard', iconClass: 'fas fa-th-large' },
-    { label: 'Shared Vault', to: '/vault', iconClass: 'fas fa-folder' },
-    { label: 'Family Group', to: '/family', iconClass: 'fas fa-users' },
-    { label: 'Cloud Storage & Quotas', to: '/storage', iconClass: 'fas fa-cloud', id: 'sidebar-storage-link' },
-    { label: 'Recycle Bin', to: '/trash', iconClass: 'fas fa-trash-alt' },
-    { label: 'Profile & Security', to: '/profile', iconClass: 'fas fa-user-shield' },
-  ];
-
   const userInitials = user?.username ? user.username.substring(0, 2).toUpperCase() : 'FD';
   const roleTitle = user?.role === 'admin' ? 'Vault Administrator' : 'Family Member';
 
+  const openProfile = () => {
+    playSound('nav');
+    navigate('/profile');
+    setMobileMenuOpen(false);
+  };
+
   return (
     <div className={`layout-wrapper ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-      {/* Floating Desktop Menu Toggle (re-opens sidebar when collapsed on desktop) */}
-      {sidebarCollapsed && (
-        <motion.button
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.9 }}
-          whileTap={{ scale: 0.96 }}
-          className="desktop-menu-toggle"
-          id="desktopMenuToggle"
-          type="button"
-          onClick={() => setSidebarCollapsed(false)}
-          title="Open navigation menu"
-          aria-label="Open navigation menu"
-        >
-          <i className="fas fa-bars" aria-hidden="true" />
-          <span>Menu</span>
-        </motion.button>
-      )}
-
-      {/* Mobile Top Header (Matches Android App & Old Web UI) */}
-      <header className={`mobile-header ${isScrolled ? 'scrolled shadow-md' : ''}`}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+      {/* Mobile Top App Bar (Clean Adaptive Surface — High Contrast Light & Dark) */}
+      <header className={`mobile-header ${isScrolled ? 'scrolled' : ''}`}>
+        <div className="mobile-header-left">
           <button
             type="button"
             className="hamburger"
             id="hamburgerToggle"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            onClick={() => {
+              playSound('tap');
+              setMobileMenuOpen(!mobileMenuOpen);
+            }}
             aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
           >
             <i className={mobileMenuOpen ? 'fas fa-times' : 'fas fa-bars'} aria-hidden="true" />
           </button>
           <NavLink
             to="/dashboard"
             className="mobile-brand-title"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none' }}
+            onClick={() => playSound('nav')}
           >
-            <img src="/img/logo.svg" alt="FamDoc Logo" className="famdoc-logo-img" style={{ height: '28px', width: '28px' }} />
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span className="brand-text" style={{ color: '#FFFFFF', fontSize: '1.15rem', lineHeight: 1.1, fontWeight: 800 }}>
-                Fam<span style={{ color: '#60A5FA' }}>Doc</span>
+            <img src="/img/logo.svg" alt="FamDoc Logo" className="famdoc-logo-img" />
+            <div className="mobile-brand-copy">
+              <span className="brand-wordmark">
+                Fam<span className="brand-wordmark-accent">Doc</span>
               </span>
-              <span style={{ fontSize: '0.68rem', color: 'rgba(255, 255, 255, 0.8)', fontWeight: 400 }}>
-                Keepsake Vault
-              </span>
+              <span className="brand-wordmark-sub">Keepsake Vault</span>
             </div>
           </NavLink>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <ConnectionPill />
+        <div className="mobile-header-right">
+          <ConnectionPill compact />
+          <SoundToggle />
           <button
             type="button"
-            className="theme-toggle-btn"
+            className="icon-control-btn"
             id="mobileThemeToggle"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
+            onClick={() => {
+              playSound(theme === 'dark' ? 'toggleOn' : 'toggleOff');
+              toggleTheme();
+            }}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           >
             <i className={theme === 'dark' ? 'fas fa-sun' : 'fas fa-moon'} aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      {/* Sidebar Drawer Backdrop (Mobile) */}
+      {/* Mobile Drawer Backdrop */}
       <AnimatePresence>
         {mobileMenuOpen && (
           <motion.div
             className="drawer-backdrop show"
             id="drawerBackdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={springs.gentle}
-            onClick={() => setMobileMenuOpen(false)}
+            variants={modalBackdropVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            onClick={() => {
+              playSound('modalClose');
+              setMobileMenuOpen(false);
+            }}
           />
         )}
       </AnimatePresence>
 
-      {/* Sidebar Drawer (Matches FamDocDrawer.kt & Old Web UI exactly) */}
+      {/* Sidebar Drawer */}
       <nav
         id="sidebarMenu"
-        className={`sidebar fd-fade-in ${mobileMenuOpen ? 'open translate-x-0' : ''}`}
+        aria-label="Primary navigation"
+        className={`sidebar ${mobileMenuOpen ? 'open translate-x-0' : ''}`}
       >
-        {/* Drawer Header Banner with Ambient Gradient & Pulsing Avatar */}
+        {/* Drawer Header: Brand + Collapse + Profile Card */}
         <div className="drawer-header-banner">
           <div
             className="drawer-profile-info"
             id="sidebar-profile-badge"
             role="button"
             tabIndex={0}
-            title="View Profile"
-            onClick={() => {
-              navigate('/profile');
-              setMobileMenuOpen(false);
+            title="View Profile & Security"
+            onClick={openProfile}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openProfile();
+              }
             }}
           >
             <div className="drawer-avatar-wrapper">
-              <div className="user-avatar drawer-avatar pulsing-aura">
+              <div className="user-avatar drawer-avatar">
                 {userInitials}
               </div>
             </div>
             <div className="drawer-user-meta">
               <div className="drawer-user-name">{user?.username || 'FamDoc User'}</div>
               <div className="drawer-role-badge">{roleTitle}</div>
-              <div className="drawer-user-email" title={user?.email || ''}>{user?.email || ''}</div>
+              {user?.email && (
+                <div className="drawer-user-email" title={user.email}>
+                  {user.email}
+                </div>
+              )}
             </div>
           </div>
           <button
@@ -175,9 +201,10 @@ export function AppLayout() {
             id="sidebarCollapseBtn"
             type="button"
             aria-label="Close or collapse menu"
-            title="Close or collapse menu"
+            title="Collapse sidebar"
             onClick={(e) => {
               e.stopPropagation();
+              playSound('tap');
               if (window.innerWidth <= 768) {
                 setMobileMenuOpen(false);
               } else {
@@ -185,36 +212,84 @@ export function AppLayout() {
               }
             }}
           >
-            <i className="fas fa-chevron-left desktop-only" aria-hidden="true" />
+            <PanelLeftClose className="w-4 h-4 desktop-only-flex" aria-hidden="true" />
             <i className="fas fa-times mobile-only" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Navigation Items List */}
+        {/* Navigation Links with Gliding Active Indicator */}
         <div className="sidebar-nav">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              id={item.id}
-              data-route={item.to}
-              onClick={() => setMobileMenuOpen(false)}
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            >
-              <i className={item.iconClass} aria-hidden="true" />
-              <span>{item.label}</span>
-            </NavLink>
-          ))}
+          <div className="drawer-section-label sidebar-nav-heading">WORKSPACE</div>
+          {NAV_ITEMS.map((item) => {
+            const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                id={item.id}
+                data-route={item.to}
+                onClick={() => {
+                  if (!isActive) playSound('nav');
+                  setMobileMenuOpen(false);
+                }}
+                className={`nav-item ${isActive ? 'active' : ''}`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="sidebar-active-pill"
+                    className="nav-item-active-bg"
+                    transition={springs.snappy}
+                    aria-hidden="true"
+                  />
+                )}
+                <i className={item.iconClass} aria-hidden="true" />
+                <span className="nav-item-label">{item.label}</span>
+              </NavLink>
+            );
+          })}
         </div>
 
-        {/* Sidebar Footer with Appearance Segmented Control & Sign Out */}
+        {/* Sidebar Footer: Appearance + Audio Controls + Secondary Actions */}
         <div className="sidebar-footer">
           <div className="drawer-section-label">APPEARANCE</div>
           <div className="theme-selector-container">
             <SegmentedThemeSelector idPrefix="sidebar" />
           </div>
 
-          <a href="/apk/FamDoc.apk" download className="btn-apk-download" title="Download Android APK">
+          <div className="sidebar-sound-row">
+            <button
+              type="button"
+              className="sidebar-sound-toggle"
+              onClick={toggleSound}
+              aria-pressed={soundEnabled}
+            >
+              {soundEnabled ? <Volume2 className="w-3.5 h-3.5" aria-hidden="true" /> : <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />}
+              <span>UI Sounds</span>
+              <span className="sidebar-sound-state">{soundEnabled ? 'On' : 'Off'}</span>
+            </button>
+            {soundEnabled && (
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.05}
+                value={soundVolume}
+                onChange={(e) => setSoundVolume(parseFloat(e.target.value))}
+                onMouseUp={() => playSound('tap')}
+                onTouchEnd={() => playSound('tap')}
+                aria-label="Interface sound volume"
+                className="sidebar-volume-slider"
+              />
+            )}
+          </div>
+
+          <a
+            href="/apk/FamDoc.apk"
+            download
+            className="btn-apk-download"
+            title="Download native Android APK"
+            onClick={() => playSound('tap')}
+          >
             <i className="fab fa-android" aria-hidden="true" />
             <span>Get Android App</span>
           </a>
@@ -225,7 +300,6 @@ export function AppLayout() {
             id="logoutBtn"
             type="button"
             className="btn btn-logout"
-            style={{ width: '100%', justifyContent: 'center', gap: '0.6rem' }}
             onClick={handleLogout}
           >
             <i className="fas fa-sign-out-alt" aria-hidden="true" />
@@ -234,38 +308,74 @@ export function AppLayout() {
         </div>
       </nav>
 
-      {/* Mobile Floating Bottom Nav (Matches FamDocBottomNav.kt & Old Web UI) */}
-      <nav className="bottom-nav" id="bottomNav">
-        <NavLink to="/dashboard" className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
-          <i className="fas fa-th-large" aria-hidden="true" />
-          <span>Dashboard</span>
-        </NavLink>
-        <NavLink to="/vault" className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
-          <i className="fas fa-folder" aria-hidden="true" />
-          <span>Vault</span>
-        </NavLink>
-        <NavLink to="/family" className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
-          <i className="fas fa-users" aria-hidden="true" />
-          <span>Family</span>
-        </NavLink>
-        <NavLink to="/trash" className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
-          <i className="fas fa-trash-alt" aria-hidden="true" />
-          <span>Trash</span>
-        </NavLink>
-        <NavLink to="/profile" className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
-          <i className="fas fa-user" aria-hidden="true" />
-          <span>Profile</span>
-        </NavLink>
+      {/* Mobile Floating Bottom Navigation with Gliding Pill */}
+      <nav className="bottom-nav" id="bottomNav" aria-label="Mobile quick navigation">
+        {BOTTOM_NAV_ITEMS.map((item) => {
+          const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={() => {
+                if (!isActive) playSound('nav');
+              }}
+              className={`nav-btn ${isActive ? 'active' : ''}`}
+            >
+              {isActive && (
+                <motion.span
+                  layoutId="bottom-nav-pill"
+                  className="bottom-nav-active-pill"
+                  transition={springs.snappy}
+                  aria-hidden="true"
+                />
+              )}
+              <i className={item.iconClass} aria-hidden="true" />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
       </nav>
 
       {/* Main Content Area */}
       <main className="main-content" id="mainContent">
-        {/* Floating Connection Pill */}
-        <div className="fixed top-4 right-6 z-30 hidden md:block">
-          <ConnectionPill />
+        {/* Clean Non-Overlapping Desktop Workspace Top Bar */}
+        <div className="desktop-topbar">
+          <div className="desktop-topbar-left">
+            {sidebarCollapsed && (
+              <motion.button
+                initial={{ opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: durations.fast, ease: easings.easeOut }}
+                whileTap={{ scale: 0.95 }}
+                className="desktop-menu-toggle"
+                id="desktopMenuToggle"
+                type="button"
+                onClick={() => {
+                  playSound('tap');
+                  setSidebarCollapsed(false);
+                }}
+                title="Expand navigation sidebar"
+                aria-label="Open navigation menu"
+              >
+                <PanelLeft className="w-4 h-4" aria-hidden="true" />
+                <span>Menu</span>
+              </motion.button>
+            )}
+            <div className="topbar-context">
+              <span className="topbar-context-brand">FamDoc</span>
+              <span className="topbar-context-sep" aria-hidden="true">/</span>
+              <span className="topbar-context-page">{currentNav.label}</span>
+            </div>
+          </div>
+
+          <div className="desktop-topbar-right">
+            <ConnectionPill />
+            <SoundToggle />
+            <ThemeToggle />
+          </div>
         </div>
 
-        <div id="view-mount-point" style={{ width: '100%', flex: 1, display: 'flex', flexDirection: 'column' }}>
+        <div id="view-mount-point" className="view-mount-point">
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}
@@ -273,7 +383,7 @@ export function AppLayout() {
               initial="initial"
               animate="animate"
               exit="exit"
-              style={{ width: '100%', flex: 1, display: 'flex', flexDirection: 'column' }}
+              className="route-stage"
             >
               <Outlet />
             </motion.div>

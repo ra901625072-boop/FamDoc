@@ -8,8 +8,11 @@ import {
   useFamilyMembers,
 } from '../api/hooks';
 import { api, resolveApiBaseUrl } from '../api/client';
+import { confirmDialog } from '../stores/useConfirmStore';
+import { toast } from '../stores/useToastStore';
+import { playSound } from '../lib/sound';
 import type { StorageAccount } from '../api/types';
-import { modalBackdropVariants, modalDialogVariants, springs } from '../lib/motion';
+import { modalBackdropVariants, modalDialogVariants, springs, durations, easings } from '../lib/motion';
 
 export function StoragePage() {
   const { data: config, refetch: refetchConfig } = useStorageConfig();
@@ -27,25 +30,33 @@ export function StoragePage() {
   const [copiedUri, setCopiedUri] = useState(false);
   const credFileInputRef = useRef<HTMLInputElement>(null);
 
-  // Modals for Edit Label & Assign Member
   const [editingAccount, setEditingAccount] = useState<StorageAccount | null>(null);
   const [newLabelText, setNewLabelText] = useState('');
   const [assigningAccount, setAssigningAccount] = useState<StorageAccount | null>(null);
   const [selectedAssignUserId, setSelectedAssignUserId] = useState<number | null>(null);
 
-  // Compute real storage pool metrics
-  const calculatedCapacity = accounts.reduce((sum, a) => sum + (a.cached_quota_total || 0), 0);
-  const calculatedUsed = accounts.reduce((sum, a) => sum + (a.cached_quota_used || 0), 0);
-  const totalBytes = config?.total_capacity_bytes && config.total_capacity_bytes > 0
+  const activeAccounts = accounts.filter((a) => a.status === 'active');
+  const fallbackRawCapacity = activeAccounts.reduce((sum, a) => sum + (a.raw_capacity_bytes ?? a.cached_quota_total ?? 0), 0);
+  const fallbackAvailable = activeAccounts.reduce((sum, a) => {
+    const raw = a.raw_capacity_bytes ?? a.cached_quota_total ?? 0;
+    if (a.available_bytes !== undefined && a.available_bytes !== null) return sum + a.available_bytes;
+    if (raw > 0) return sum + Math.max(0, raw - (a.cached_quota_used || 0));
+    return sum;
+  }, 0);
+  const fallbackFamdocUsed = activeAccounts.reduce((sum, a) => sum + (a.famdoc_used_bytes || 0), 0);
+  const fallbackOtherUsed = activeAccounts.reduce((sum, a) => sum + (a.other_used_bytes || 0), 0);
+
+  const usedBytes = config?.total_used_bytes ?? fallbackFamdocUsed;
+  const freeBytes = config?.available_bytes ?? config?.free_bytes ?? fallbackAvailable;
+  const totalBytes = config?.total_capacity_bytes !== undefined && config.total_capacity_bytes > 0
     ? config.total_capacity_bytes
-    : calculatedCapacity > 0
-    ? calculatedCapacity
-    : 15 * 1024 * 1024 * 1024;
-  const usedBytes = config?.total_used_bytes !== undefined && config.total_used_bytes > 0
-    ? config.total_used_bytes
-    : calculatedUsed;
-  const freeBytes = Math.max(0, totalBytes - usedBytes);
-  const usedPct = totalBytes > 0 ? Math.min(100, Math.round((usedBytes / totalBytes) * 100)) : 0;
+    : freeBytes + usedBytes;
+  const rawCapacityBytes = config?.raw_capacity_bytes ?? (fallbackRawCapacity > 0 ? fallbackRawCapacity : totalBytes);
+  const otherUsedBytes = config?.other_used_bytes ?? fallbackOtherUsed;
+  const hasUnlimited = Boolean(config?.has_unlimited_account);
+  const isPoolingActive = Boolean(config?.is_pooling_active ?? (config?.storage_provider !== 'local' && activeAccounts.length > 0));
+  const usedRatio = !hasUnlimited && totalBytes > 0 ? Math.min(1, usedBytes / totalBytes) : 0;
+  const usedPct = Math.round(usedRatio * 100);
 
   const apiBaseUrl = resolveApiBaseUrl();
   const redirectUri = `${apiBaseUrl || window.location.origin}/api/storage/oauth2callback`;
@@ -53,10 +64,12 @@ export function StoragePage() {
   const handleCopyRedirectUri = () => {
     navigator.clipboard.writeText(redirectUri);
     setCopiedUri(true);
+    toast.success('Redirect URI copied to clipboard.', { sound: 'copy' });
     setTimeout(() => setCopiedUri(false), 2000);
   };
 
   const handleConnectGoogleDrive = async () => {
+    playSound('tap');
     setConnecting(true);
     try {
       const res = await api.storage.getGoogleAuthUrl();
@@ -64,7 +77,7 @@ export function StoragePage() {
         window.location.href = res.url;
       }
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to initialize Google OAuth flow.');
+      toast.error(err instanceof Error ? err.message : 'Failed to initialize Google OAuth flow.');
     } finally {
       setConnecting(false);
     }
@@ -83,12 +96,12 @@ export function StoragePage() {
         if (web) {
           if (web.client_id) setClientId(web.client_id);
           if (web.client_secret) setClientSecret(web.client_secret);
-          alert('Credentials successfully parsed from file!');
+          toast.success('Credentials parsed from JSON file.');
         } else {
-          alert('Invalid credentials.json format. Expected "web" or "installed" key.');
+          toast.error('Invalid credentials.json format. Expected "web" or "installed" key.');
         }
       } catch {
-        alert('Failed to parse JSON file.');
+        toast.error('Failed to parse JSON file.');
       }
     };
     reader.readAsText(file);
@@ -99,18 +112,29 @@ export function StoragePage() {
     try {
       const res = await api.storage.getGoogleAuthUrl(clientId, clientSecret);
       if (res && res.url) {
+        playSound('success');
         window.location.href = res.url;
       }
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to save credentials and connect.');
+      toast.error(err instanceof Error ? err.message : 'Failed to save credentials and connect.');
     }
   };
 
   const handleDeleteAccount = async (id: number, email: string) => {
-    if (confirm(`Disconnect and remove Google Account "${email}" from the pooled vault?`)) {
+    const ok = await confirmDialog({
+      title: 'Disconnect Google Drive?',
+      description: `Remove "${email}" from the pooled family vault. Existing files already stored elsewhere will remain intact.`,
+      confirmLabel: 'Disconnect Drive',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
       await deleteAccountMut.mutateAsync(id);
+      toast.info(`Disconnected "${email}".`, { sound: false });
       refetchAccounts();
       refetchConfig();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to disconnect account.');
     }
   };
 
@@ -120,10 +144,11 @@ export function StoragePage() {
     try {
       await api.storage.updateAccount(editingAccount.id, { label: newLabelText.trim() });
       setEditingAccount(null);
+      toast.success('Drive label updated.');
       refetchAccounts();
       refetchConfig();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to update account label.');
+      toast.error(err instanceof Error ? err.message : 'Failed to update account label.');
     }
   };
 
@@ -133,618 +158,555 @@ export function StoragePage() {
     try {
       await api.storage.updateAccount(assigningAccount.id, { user_id: selectedAssignUserId });
       setAssigningAccount(null);
+      toast.success('Member assignment saved.');
       refetchAccounts();
       refetchConfig();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to assign member to account.');
+      toast.error(err instanceof Error ? err.message : 'Failed to assign member to account.');
     }
   };
 
+  const handleSwitchMode = (mode: 'google' | 'local') => {
+    if ((mode === 'local') === (config?.storage_provider === 'local')) return;
+    playSound(mode === 'google' ? 'toggleOn' : 'toggleOff');
+    updateModeMut.mutate(mode, {
+      onSuccess: () => toast.success(`Switched to ${mode === 'google' ? 'Google Drive Pooling' : 'Local Server Storage'}.`),
+      onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to switch storage mode.'),
+    });
+  };
+
+  const isGoogleMode = config?.storage_provider !== 'local';
+
   return (
-    <div className="fd-fade-in space-y-6">
-      {/* Header Container */}
-      <div className="storage-header-container fd-fade-in">
+    <div>
+      {/* Header */}
+      <div className="content-header storage-header-container">
         <div>
-          <h1 className="page-title">Cloud Storage & Quotas</h1>
+          <h1 className="page-title">Cloud Storage &amp; Quotas</h1>
           <p className="page-subtitle">Multi-account Google Drive pooling, family storage quotas, and live capacity.</p>
         </div>
         <div className="storage-header-actions" id="storage-header-actions-slot">
           <button
             type="button"
-            className="btn btn-primary btn-sm"
-            onClick={handleConnectGoogleDrive}
-            disabled={connecting}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              playSound(oauthDrawerOpen ? 'toggleOff' : 'toggleOn');
+              setOauthDrawerOpen(!oauthDrawerOpen);
+            }}
           >
-            <i className="fab fa-google" aria-hidden="true" />
-            <span>{connecting ? 'Connecting...' : 'Connect Drive (+15 GB)'}</span>
+            <i className="fas fa-cog" style={{ color: 'var(--brand-accent)' }} aria-hidden="true" />
+            <span>API Credentials</span>
           </button>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setOauthDrawerOpen(!oauthDrawerOpen)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+            className="btn btn-primary btn-sm"
+            onClick={handleConnectGoogleDrive}
+            disabled={connecting}
           >
-            <i className="fas fa-cog" style={{ color: '#f59e0b' }} aria-hidden="true" />
-            <span>API Credentials</span>
+            <i className={connecting ? 'fas fa-spinner fa-spin' : 'fab fa-google'} aria-hidden="true" />
+            <span>{connecting ? 'Connecting...' : 'Connect Google Drive'}</span>
           </button>
         </div>
       </div>
 
-      {/* Collapsible OAuth Credentials & Setup Drawer */}
+      {/* Collapsible OAuth Credentials Drawer */}
       <AnimatePresence>
         {oauthDrawerOpen && (
           <motion.div
             id="oauth-config-drawer"
-            className="oauth-config-drawer open"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={springs.gentle}
-            style={{ overflow: 'hidden' }}
+            className="oauth-config-drawer"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: durations.base, ease: easings.easeOut }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-              <h3
-                style={{
-                  fontFamily: 'var(--font-serif)',
-                  fontSize: '1.15rem',
-                  margin: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                }}
-              >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.1rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <i className="fab fa-google" style={{ color: '#4285F4' }} aria-hidden="true" />
-                <span>Google OAuth Setup & Credentials</span>
+                <span>Google OAuth Setup &amp; Credentials</span>
               </h3>
               <button
                 type="button"
                 id="btn-close-oauth-drawer"
-                className="btn btn-secondary btn-sm"
-                style={{ padding: '0.2rem 0.5rem' }}
-                onClick={() => setOauthDrawerOpen(false)}
+                className="modal-close"
+                aria-label="Close credentials drawer"
+                onClick={() => {
+                  playSound('toggleOff');
+                  setOauthDrawerOpen(false);
+                }}
               >
                 <i className="fas fa-times" aria-hidden="true" />
               </button>
             </div>
 
-        <p style={{ fontSize: '0.84rem', color: 'var(--text-ink-muted)', marginBottom: '1.25rem' }}>
-          Configure Google Cloud OAuth credentials once so all family members can link their Google Drive accounts with 1 click.
-        </p>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-ink-muted)', marginBottom: '1.15rem' }}>
+              Configure Google Cloud OAuth credentials once so all family members can link their Google Drive accounts with one click.
+            </p>
 
-        {/* 1. Authorized Redirect URI Copy Box */}
-        <div
-          style={{
-            marginBottom: '1.25rem',
-            background: 'var(--surface-paper-tint)',
-            border: '1px solid var(--border-paper-dark)',
-            borderRadius: 'var(--radius-md)',
-            padding: '1rem',
-          }}
-        >
-          <div
-            style={{
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              color: 'var(--text-ink)',
-              marginBottom: '0.35rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.5rem',
-            }}
-          >
-            <span>
-              <i className="fas fa-link" style={{ color: 'var(--color-primary, #1D4ED8)', marginRight: '0.35rem' }} aria-hidden="true" />
-              Authorized Redirect URI for Google Cloud Console:
-            </span>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-ink-muted)' }}>
-              Add this in OAuth Client Credentials
-            </span>
-          </div>
-
-          <div
-            className="uri-copy-container"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              background: 'var(--surface-card)',
-              padding: '0.5rem 0.75rem',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-paper)',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '0.8rem',
-            }}
-          >
-            <span id="txt-redirect-uri" style={{ flex: 1, userSelect: 'all', wordBreak: 'break-all' }}>
-              {redirectUri}
-            </span>
-            <button
-              type="button"
-              id="btn-copy-redirect-uri"
-              className="btn btn-secondary btn-sm"
-              onClick={handleCopyRedirectUri}
+            <div
               style={{
-                padding: '0.25rem 0.65rem',
-                fontSize: '0.75rem',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                flexShrink: 0,
+                marginBottom: '1.15rem',
+                background: 'var(--surface-paper-tint)',
+                border: '1px solid var(--border-paper)',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.9rem 1rem',
               }}
             >
-              <i className={`fas ${copiedUri ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
-              <span>{copiedUri ? 'Copied' : 'Copy URI'}</span>
-            </button>
-          </div>
-        </div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-ink)', marginBottom: '0.45rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
+                <span>
+                  <i className="fas fa-link" style={{ color: 'var(--color-primary)', marginRight: '0.35rem' }} aria-hidden="true" />
+                  Authorized Redirect URI
+                </span>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-ink-muted)', fontWeight: 500 }}>
+                  Add this in Google Cloud Console
+                </span>
+              </div>
 
-        {/* 2. Drag & Drop credentials.json zone */}
-        <div
-          className="credentials-dropzone"
-          id="credentials-dropzone"
-          onClick={() => credFileInputRef.current?.click()}
-          style={{
-            border: '2px dashed var(--border-paper-dark)',
-            borderRadius: 'var(--radius-md)',
-            padding: '1.5rem',
-            textAlign: 'center',
-            cursor: 'pointer',
-            backgroundColor: 'var(--surface-paper-tint)',
-            marginBottom: '1.25rem',
-          }}
-        >
-          <input
-            type="file"
-            id="file-credentials-input"
-            ref={credFileInputRef}
-            accept=".json"
-            style={{ display: 'none' }}
-            onChange={handleCredentialsFile}
-          />
-          <div style={{ fontSize: '2rem', color: 'var(--accent-brand)', marginBottom: '0.5rem' }}>
-            <i className="fas fa-file-import" aria-hidden="true" />
-          </div>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-ink)' }}>
-            Drag & drop your <code>credentials.json</code> file here
-          </div>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-ink-muted)', margin: '0.25rem 0 0 0' }}>
-            Or click to browse and auto-fill Client ID & Secret from Google Cloud Console download.
-          </p>
-        </div>
-
-        {/* 3. Form fields */}
-        <form id="google-credentials-form" onSubmit={handleSaveCredentials}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
-            <div className="form-group">
-              <label className="form-label" htmlFor="google-client-id">
-                Google Client ID
-              </label>
-              <div className="password-input-wrapper">
-                <input
-                  type={showClientId ? 'text' : 'password'}
-                  id="google-client-id"
-                  className="form-control"
-                  placeholder="e.g. 12345-abc.apps.googleusercontent.com"
-                  value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  required
-                  style={{ width: '100%', boxSizing: 'border-box' }}
-                />
+              <div className="uri-copy-container">
+                <span id="txt-redirect-uri" style={{ flex: 1, userSelect: 'all', wordBreak: 'break-all' }}>
+                  {redirectUri}
+                </span>
                 <button
                   type="button"
-                  className="password-toggle-btn"
-                  aria-label="Toggle visibility"
-                  onClick={() => setShowClientId(!showClientId)}
+                  id="btn-copy-redirect-uri"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleCopyRedirectUri}
+                  style={{ flexShrink: 0 }}
                 >
-                  <i className={`fas ${showClientId ? 'fa-eye-slash' : 'fa-eye'}`} aria-hidden="true" />
+                  <i className={`fas ${copiedUri ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
+                  <span>{copiedUri ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
             </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="google-client-secret">
-                Google Client Secret
-              </label>
-              <div className="password-input-wrapper">
-                <input
-                  type={showClientSecret ? 'text' : 'password'}
-                  id="google-client-secret"
-                  className="form-control"
-                  placeholder="e.g. GOCSPX-xxxxxxxxxxxxxx"
-                  value={clientSecret}
-                  onChange={(e) => setClientSecret(e.target.value)}
-                  required
-                  style={{ width: '100%', boxSizing: 'border-box' }}
-                />
-                <button
-                  type="button"
-                  className="password-toggle-btn"
-                  aria-label="Toggle visibility"
-                  onClick={() => setShowClientSecret(!showClientSecret)}
-                >
-                  <i className={`fas ${showClientSecret ? 'fa-eye-slash' : 'fa-eye'}`} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              gap: '0.75rem',
-              marginTop: '1rem',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-            }}
-          >
-            <a
-              href="https://console.cloud.google.com/apis/credentials"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                fontSize: '0.8rem',
-                color: 'var(--accent-brand)',
-                textDecoration: 'none',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
+            <div
+              className="credentials-dropzone"
+              id="credentials-dropzone"
+              role="button"
+              tabIndex={0}
+              onClick={() => credFileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  credFileInputRef.current?.click();
+                }
               }}
             >
-              <i className="fas fa-external-link-alt" aria-hidden="true" />
-              <span>Open Google Cloud Console</span>
-            </a>
-            <button type="submit" id="btn-save-credentials-action" className="btn btn-primary btn-sm">
-              <i className="fas fa-save" aria-hidden="true" />
-              <span>Save & Connect Account</span>
-            </button>
-          </div>
-        </form>
+              <input
+                type="file"
+                id="file-credentials-input"
+                ref={credFileInputRef}
+                accept=".json"
+                style={{ display: 'none' }}
+                onChange={handleCredentialsFile}
+              />
+              <div style={{ fontSize: '1.75rem', color: 'var(--color-primary)', marginBottom: '0.4rem' }}>
+                <i className="fas fa-file-import" aria-hidden="true" />
+              </div>
+              <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-ink)' }}>
+                Click to load <code>credentials.json</code>
+              </div>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-ink-muted)', margin: '0.2rem 0 0' }}>
+                Auto-fills Client ID and Client Secret from your Google Cloud Console download.
+              </p>
+            </div>
+
+            <form id="google-credentials-form" onSubmit={handleSaveCredentials}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="google-client-id">Google Client ID</label>
+                  <div className="password-input-wrapper">
+                    <input
+                      type={showClientId ? 'text' : 'password'}
+                      id="google-client-id"
+                      className="form-control"
+                      placeholder="12345-abc.apps.googleusercontent.com"
+                      value={clientId}
+                      onChange={(e) => setClientId(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle-btn"
+                      aria-label="Toggle Client ID visibility"
+                      onClick={() => {
+                        playSound('tap');
+                        setShowClientId(!showClientId);
+                      }}
+                    >
+                      <i className={`fas ${showClientId ? 'fa-eye-slash' : 'fa-eye'}`} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="google-client-secret">Google Client Secret</label>
+                  <div className="password-input-wrapper">
+                    <input
+                      type={showClientSecret ? 'text' : 'password'}
+                      id="google-client-secret"
+                      className="form-control"
+                      placeholder="GOCSPX-xxxxxxxxxxxxxx"
+                      value={clientSecret}
+                      onChange={(e) => setClientSecret(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle-btn"
+                      aria-label="Toggle Client Secret visibility"
+                      onClick={() => {
+                        playSound('tap');
+                        setShowClientSecret(!showClientSecret);
+                      }}
+                    >
+                      <i className={`fas ${showClientSecret ? 'fa-eye-slash' : 'fa-eye'}`} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.15rem', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+                <a
+                  href="https://console.cloud.google.com/apis/credentials"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ fontSize: '0.8rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  <i className="fas fa-external-link-alt" aria-hidden="true" />
+                  <span>Open Google Cloud Console</span>
+                </a>
+                <button type="submit" id="btn-save-credentials-action" className="btn btn-primary btn-sm">
+                  <i className="fas fa-save" aria-hidden="true" />
+                  <span>Save &amp; Connect Account</span>
+                </button>
+              </div>
+            </form>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* 1. HERO STORAGE POOL SUMMARY CARD */}
-      <div className="storage-hero-card fd-fade-up">
+      {/* Hero Storage Pool Summary Card */}
+      <div className="storage-hero-card">
         <div className="storage-hero-header">
           <div className="storage-hero-title-group">
-            <span id="hero-status-pill" className="badge badge-primary" style={{ fontSize: '0.8rem', padding: '0.3rem 0.65rem' }}>
-              <i className="fas fa-check-circle" style={{ marginRight: '0.35rem' }} aria-hidden="true" />
+            <span id="hero-status-pill" className="status-badge-active">
+              <i className="fas fa-check-circle" aria-hidden="true" />
               Active Pool
             </span>
             <h2 className="storage-hero-title">Family Storage Capacity</h2>
           </div>
           <div className="storage-hero-metrics">
             <div className="hero-metric-item">
+              <span className="hero-metric-label">Available</span>
+              <span className="hero-metric-value" id="hero-free-space">
+                {hasUnlimited ? 'Unlimited' : api.helpers.formatBytes(freeBytes)}
+              </span>
+            </div>
+            <div className="hero-metric-item">
+              <span className="hero-metric-label">FamDoc Used</span>
+              <span className="hero-metric-value accent" id="hero-used-space">
+                {api.helpers.formatBytes(usedBytes)}{hasUnlimited ? '' : ` (${usedPct}%)`}
+              </span>
+            </div>
+            <div className="hero-metric-item">
               <span className="hero-metric-label">Total Pool</span>
               <span className="hero-metric-value" id="hero-total-cap">
-                {api.helpers.formatBytes(totalBytes)}
-              </span>
-            </div>
-            <div className="hero-metric-item">
-              <span className="hero-metric-label">Used Space</span>
-              <span className="hero-metric-value accent" id="hero-used-space">
-                {api.helpers.formatBytes(usedBytes)} ({usedPct}%)
-              </span>
-            </div>
-            <div className="hero-metric-item">
-              <span className="hero-metric-label">Free Space</span>
-              <span className="hero-metric-value" id="hero-free-space">
-                {api.helpers.formatBytes(freeBytes)}
+                {hasUnlimited ? 'Unlimited' : api.helpers.formatBytes(totalBytes)}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Progress Bar & Breakdown */}
+        <p style={{ fontSize: '0.82rem', color: 'var(--text-ink-muted)', marginBottom: '0.9rem', lineHeight: 1.5, fontVariantNumeric: 'tabular-nums' }}>
+          {hasUnlimited ? (
+            <>At least one connected Google Workspace account reports unlimited capacity.</>
+          ) : isPoolingActive ? (
+            <>
+              <strong style={{ color: 'var(--text-ink)' }}>
+                {api.helpers.formatBytes(freeBytes)} available out of {api.helpers.formatBytes(totalBytes)}
+              </strong>{' '}
+              ({api.helpers.formatBytes(freeBytes)} free on Drive + {api.helpers.formatBytes(usedBytes)} FamDoc).
+              {otherUsedBytes > 0 && (
+                <>
+                  {' '}
+                  {api.helpers.formatBytes(otherUsedBytes)} used outside FamDoc across{' '}
+                  {api.helpers.formatBytes(rawCapacityBytes)} raw Drive capacity.
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <strong style={{ color: 'var(--text-ink)' }}>
+                {api.helpers.formatBytes(freeBytes)} available out of {api.helpers.formatBytes(totalBytes)}
+              </strong>{' '}
+              in local server failover storage.
+            </>
+          )}
+        </p>
+
         <div className="hero-progress-wrapper">
-          <div className="hero-progress-bar-container" id="hero-progress-bar">
-            <div
+          <div className="hero-progress-bar-container" id="hero-progress-bar" role="progressbar" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100}>
+            <motion.div
               className="storage-progress-segment"
+              initial={{ scaleX: 0 }}
+              animate={{ scaleX: usedRatio }}
+              transition={{ duration: durations.slow, ease: easings.easeOut }}
               style={{
-                width: `${usedPct}%`,
-                background: 'linear-gradient(90deg, var(--color-primary, #1D4ED8) 0%, var(--color-primary-hover, #2563EB) 100%)',
+                width: '100%',
+                background: 'linear-gradient(90deg, var(--color-primary) 0%, var(--info-sky) 100%)',
               }}
             />
           </div>
 
           <div className="hero-legend-row" id="hero-legend-row">
-            <div className="hero-legend-item">
-              <span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-video, #ec4899)', width: '8px', height: '8px', borderRadius: '50%' }} />
-              <span>Videos</span>
-            </div>
-            <div className="hero-legend-item">
-              <span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-images, #0ea5e9)', width: '8px', height: '8px', borderRadius: '50%' }} />
-              <span>Images</span>
-            </div>
-            <div className="hero-legend-item">
-              <span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-pdfs, #ef4444)', width: '8px', height: '8px', borderRadius: '50%' }} />
-              <span>PDF Documents</span>
-            </div>
-            <div className="hero-legend-item">
-              <span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-docs, #8b5cf6)', width: '8px', height: '8px', borderRadius: '50%' }} />
-              <span>Word Docs</span>
-            </div>
-            <div className="hero-legend-item">
-              <span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-sheets, #0d9488)', width: '8px', height: '8px', borderRadius: '50%' }} />
-              <span>Spreadsheets</span>
-            </div>
+            <span className="hero-legend-item"><span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-video)' }} />Videos</span>
+            <span className="hero-legend-item"><span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-images)' }} />Images</span>
+            <span className="hero-legend-item"><span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-pdfs)' }} />PDFs</span>
+            <span className="hero-legend-item"><span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-docs)' }} />Docs</span>
+            <span className="hero-legend-item"><span className="hero-legend-dot" style={{ backgroundColor: 'var(--cat-sheets)' }} />Sheets</span>
           </div>
         </div>
 
-        {/* Hero Footer: Mode Switcher */}
-        <div className="storage-hero-footer" style={{ borderTop: '1px solid var(--border-paper)', paddingTop: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+        {/* Mode Segmented Control with Gliding Pill */}
+        <div className="storage-hero-footer">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-ink-muted)' }}>
-              Active Storage Mode:
+            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-ink-muted)' }}>
+              Active Mode
             </span>
-            <div className="mode-segmented-control" style={{ display: 'flex', border: '1px solid var(--border-paper)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
+            <div className="mode-segmented-control" role="group" aria-label="Storage provider mode">
               <button
                 type="button"
-                className={`mode-segment-btn ${config?.storage_provider !== 'local' ? 'active' : ''}`}
-                onClick={() => updateModeMut.mutate('google')}
-                style={{
-                  padding: '0.4rem 0.85rem',
-                  fontSize: '0.8rem',
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor:
-                    config?.storage_provider !== 'local'
-                      ? 'var(--color-primary-container)'
-                      : 'var(--surface-paper-tint)',
-                  color:
-                    config?.storage_provider !== 'local'
-                      ? 'var(--color-primary)'
-                      : 'var(--text-ink-muted)',
-                  fontWeight: 600,
-                }}
+                className={`mode-segment-btn ${isGoogleMode ? 'active' : ''}`}
+                aria-pressed={isGoogleMode}
+                onClick={() => handleSwitchMode('google')}
               >
-                <i className="fab fa-google" style={{ color: '#4285F4', marginRight: '0.35rem' }} aria-hidden="true" />
-                Google Drive Pooling (Default)
+                {isGoogleMode && (
+                  <motion.span layoutId="storage-mode-pill" className="mode-segment-active-bg" transition={springs.snappy} />
+                )}
+                <span className="mode-segment-label">
+                  <i className="fab fa-google" style={{ color: '#4285F4' }} aria-hidden="true" />
+                  Google Drive Pooling
+                </span>
               </button>
               <button
                 type="button"
-                className={`mode-segment-btn ${config?.storage_provider === 'local' ? 'active' : ''}`}
-                onClick={() => updateModeMut.mutate('local')}
-                style={{
-                  padding: '0.4rem 0.85rem',
-                  fontSize: '0.8rem',
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor:
-                    config?.storage_provider === 'local'
-                      ? 'var(--color-primary-container)'
-                      : 'var(--surface-paper-tint)',
-                  color:
-                    config?.storage_provider === 'local'
-                      ? 'var(--color-primary)'
-                      : 'var(--text-ink-muted)',
-                  fontWeight: 600,
-                }}
+                className={`mode-segment-btn ${!isGoogleMode ? 'active' : ''}`}
+                aria-pressed={!isGoogleMode}
+                onClick={() => handleSwitchMode('local')}
               >
-                <i className="fas fa-server" style={{ marginRight: '0.35rem' }} aria-hidden="true" />
-                Local Server Storage
+                {!isGoogleMode && (
+                  <motion.span layoutId="storage-mode-pill" className="mode-segment-active-bg" transition={springs.snappy} />
+                )}
+                <span className="mode-segment-label">
+                  <i className="fas fa-server" aria-hidden="true" />
+                  Local Storage
+                </span>
               </button>
             </div>
           </div>
-          <div id="hero-mode-note" style={{ fontSize: '0.8rem', color: 'var(--text-ink-muted)', fontStyle: 'italic' }}>
-            Uploads automatically route and pool across all connected family accounts.
+          <div id="hero-mode-note" style={{ fontSize: '0.78rem', color: 'var(--text-ink-muted)' }}>
+            {isGoogleMode
+              ? 'Uploads balance across connected family Google Drive accounts.'
+              : 'Uploads store directly inside the encrypted local failover volume.'}
           </div>
         </div>
       </div>
 
-      {/* 2. TWO-COLUMN DASHBOARD GRID */}
-      <div className="storage-dashboard-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
-        {/* LEFT COLUMN: Connected Google Drives */}
-        <div className="famdoc-card fd-fade-up">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+      {/* Two-Column Grid */}
+      <div className="storage-dashboard-grid">
+        {/* Connected Google Drives */}
+        <section className="famdoc-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.15rem', gap: '0.75rem' }}>
             <div>
-              <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.15rem', margin: '0 0 0.25rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <h3 className="famdoc-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <i className="fab fa-google" style={{ color: '#4285F4' }} aria-hidden="true" />
                 <span>Connected Google Drives</span>
               </h3>
               <span id="drives-count-badge" style={{ fontSize: '0.76rem', color: 'var(--text-ink-muted)', fontWeight: 500 }}>
-                {accounts.length} Active Drive{accounts.length !== 1 ? 's' : ''}
+                {accounts.length} active drive{accounts.length !== 1 ? 's' : ''}
               </span>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={handleConnectGoogleDrive}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem' }}
-            >
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleConnectGoogleDrive}>
               <i className="fas fa-plus" aria-hidden="true" />
-              <span>Connect Drive</span>
+              <span>Add Drive</span>
             </button>
           </div>
 
-          {/* Drives List */}
-          <div className="account-cards-list" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div className="account-cards-list">
             {accountsLoading ? (
-              <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-ink-muted)' }}>
-                <i className="fas fa-spinner fa-spin" style={{ marginRight: '0.5rem' }} aria-hidden="true" />
-                Loading accounts...
+              <div className="empty-state" style={{ padding: '2rem' }}>
+                <i className="fas fa-spinner fa-spin" style={{ color: 'var(--color-primary)', fontSize: '1.3rem' }} aria-hidden="true" />
+                <p className="empty-state-text">Loading connected accounts...</p>
               </div>
             ) : accounts.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-ink-muted)', background: 'var(--surface-paper-tint)', borderRadius: 'var(--radius-md)' }}>
-                <p style={{ margin: '0 0 0.5rem 0' }}>No external Google Drive accounts connected yet.</p>
-                <button
-                  type="button"
-                  onClick={handleConnectGoogleDrive}
-                  className="btn btn-secondary btn-sm"
-                >
+              <div className="empty-state" style={{ padding: '2rem', background: 'var(--surface-paper-tint)', borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-paper-dark)' }}>
+                <p className="empty-state-text" style={{ marginBottom: '0.5rem' }}>No external Google Drive accounts connected yet.</p>
+                <button type="button" onClick={handleConnectGoogleDrive} className="btn btn-secondary btn-sm">
                   <i className="fab fa-google" style={{ color: '#4285F4' }} aria-hidden="true" />
                   <span>Connect your first Google account</span>
                 </button>
               </div>
             ) : (
               accounts.map((acc) => {
-                const limit = acc.cached_quota_total && acc.cached_quota_total > 0
-                  ? acc.cached_quota_total
-                  : 15 * 1024 * 1024 * 1024;
-                const used = acc.cached_quota_used || 0;
-                const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+                const rawLimit = acc.raw_capacity_bytes ?? acc.cached_quota_total ?? 0;
+                const isUnlimitedAcc = Boolean(acc.is_unlimited);
+                const famdocUsed = acc.famdoc_used_bytes || 0;
+                const driveUsed = acc.drive_used_bytes ?? acc.cached_quota_used ?? 0;
+                const otherUsed = acc.other_used_bytes ?? Math.max(0, driveUsed - famdocUsed);
+                const avail =
+                  acc.available_bytes !== undefined && acc.available_bytes !== null
+                    ? acc.available_bytes
+                    : rawLimit > 0
+                    ? Math.max(0, rawLimit - driveUsed)
+                    : 0;
+                const effCap =
+                  acc.effective_capacity_bytes !== undefined && acc.effective_capacity_bytes !== null
+                    ? acc.effective_capacity_bytes
+                    : avail + famdocUsed;
+                const ratio = !isUnlimitedAcc && effCap > 0 ? Math.min(1, famdocUsed / effCap) : 0;
+                const pct = Math.round(ratio * 100);
                 const displayName = acc.label || acc.email || 'Google Account';
 
                 return (
-                  <div
-                    key={acc.id}
-                    className="fd-fade-up"
-                    style={{
-                      background: 'var(--surface-paper-tint)',
-                      border: '1px solid var(--border-paper)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '1rem 1.25rem',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.65rem',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                        <div
-                          style={{
-                            width: '34px',
-                            height: '34px',
-                            borderRadius: '50%',
-                            backgroundColor: '#e8f0fe',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <i className="fab fa-google" style={{ color: '#4285F4', fontSize: '1rem' }} aria-hidden="true" />
+                  <div key={acc.id} className="account-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.65rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                        <div className="account-google-badge">
+                          <i className="fab fa-google" style={{ color: '#4285F4', fontSize: '0.95rem' }} aria-hidden="true" />
                         </div>
-                        <div>
+                        <div style={{ minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                            <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-ink)' }}>
-                              {displayName}
-                            </span>
-                            <span
-                              className={`badge ${acc.status === 'active' ? 'badge-primary' : 'badge-secondary'}`}
-                              style={{ fontSize: '0.68rem', padding: '0.15rem 0.45rem' }}
-                            >
+                            <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-ink)' }}>{displayName}</span>
+                            <span className={acc.status === 'active' ? 'status-badge-active' : 'status-badge-warning'}>
                               {acc.status === 'active' ? 'Active' : acc.status}
                             </span>
                           </div>
-                          <div style={{ fontSize: '0.74rem', color: 'var(--text-ink-muted)' }}>
-                            {acc.email} • {acc.member_username ? `Assigned to: ${acc.member_username}` : 'Shared Pool'}
+                          <div style={{ fontSize: '0.74rem', color: 'var(--text-ink-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {acc.email} &bull; {acc.member_username ? `Assigned to ${acc.member_username}` : 'Shared Pool'}
                           </div>
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexShrink: 0 }}>
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
-                          style={{ padding: '0.3rem 0.55rem', fontSize: '0.75rem' }}
+                          className="icon-control-btn"
+                          style={{ width: '30px', height: '30px' }}
                           onClick={() => {
+                            playSound('modalOpen');
                             setEditingAccount(acc);
                             setNewLabelText(acc.label || '');
                           }}
+                          aria-label={`Edit label for ${displayName}`}
                           title="Edit label"
                         >
-                          <i className="fas fa-edit" aria-hidden="true" />
+                          <i className="fas fa-edit" style={{ fontSize: '0.76rem' }} aria-hidden="true" />
                         </button>
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
-                          style={{ padding: '0.3rem 0.55rem', fontSize: '0.75rem' }}
+                          className="icon-control-btn"
+                          style={{ width: '30px', height: '30px' }}
                           onClick={() => {
+                            playSound('modalOpen');
                             setAssigningAccount(acc);
                             setSelectedAssignUserId(acc.user_id || null);
                           }}
+                          aria-label={`Assign ${displayName} to family member`}
                           title="Assign to family member"
                         >
-                          <i className="fas fa-user-tag" aria-hidden="true" />
+                          <i className="fas fa-user-tag" style={{ fontSize: '0.76rem' }} aria-hidden="true" />
                         </button>
                         <button
                           type="button"
-                          className="btn btn-danger btn-sm"
-                          style={{ padding: '0.3rem 0.55rem', fontSize: '0.75rem' }}
+                          className="icon-control-btn"
+                          style={{ width: '30px', height: '30px', color: 'var(--warning-red)' }}
                           onClick={() => handleDeleteAccount(acc.id, acc.email || displayName)}
+                          aria-label={`Disconnect ${displayName}`}
                           title="Disconnect account"
                         >
-                          <i className="fas fa-trash-alt" aria-hidden="true" />
+                          <i className="fas fa-trash-alt" style={{ fontSize: '0.76rem' }} aria-hidden="true" />
                         </button>
                       </div>
                     </div>
 
-                    <div style={{ background: 'var(--surface-card)', height: '6px', borderRadius: '4px', overflow: 'hidden' }}>
-                      <div
+                    <div style={{ background: 'var(--surface-card)', border: '1px solid var(--border-subtle)', height: '6px', borderRadius: '999px', overflow: 'hidden' }}>
+                      <motion.div
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: ratio }}
+                        transition={{ duration: durations.slow, ease: easings.easeOut }}
                         style={{
-                          width: `${pct}%`,
+                          width: '100%',
                           height: '100%',
+                          transformOrigin: 'left center',
                           background: 'var(--accent-gradient)',
-                          transition: 'width 0.3s ease',
                         }}
                       />
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-ink-muted)' }}>
-                      <span>Used: <strong>{api.helpers.formatBytes(used)}</strong> ({pct}%)</span>
-                      <span>Total: <strong>{api.helpers.formatBytes(limit)}</strong></span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--text-ink-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                      {isUnlimitedAcc ? (
+                        <span>Unlimited Workspace Drive &bull; FamDoc: <strong>{api.helpers.formatBytes(famdocUsed)}</strong></span>
+                      ) : (
+                        <>
+                          <span>
+                            <strong>{api.helpers.formatBytes(avail)}</strong> available of{' '}
+                            <strong>{api.helpers.formatBytes(effCap)}</strong>{' '}
+                            (FamDoc: {api.helpers.formatBytes(famdocUsed)}, {pct}%)
+                          </span>
+                          {otherUsed > 0 && rawLimit > 0 && (
+                            <span>
+                              {api.helpers.formatBytes(otherUsed)} other apps ({api.helpers.formatBytes(rawLimit)} total)
+                            </span>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
                 );
               })
             )}
           </div>
-        </div>
+        </section>
 
-        {/* RIGHT COLUMN: Family Contributors Roster */}
-        <div className="famdoc-card fd-fade-up">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <div>
-              <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.15rem', margin: '0 0 0.25rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <i className="fas fa-users" style={{ color: 'var(--accent-brand)' }} aria-hidden="true" />
-                <span>Family Cloud Contributors</span>
-              </h3>
-              <span id="contributors-count-badge" style={{ fontSize: '0.76rem', color: 'var(--text-ink-muted)', fontWeight: 500 }}>
-                {members.length} Household Member{members.length !== 1 ? 's' : ''}
-              </span>
-            </div>
+        {/* Family Contributors Roster */}
+        <section className="famdoc-card">
+          <div style={{ marginBottom: '0.75rem' }}>
+            <h3 className="famdoc-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <i className="fas fa-users" style={{ color: 'var(--color-primary)' }} aria-hidden="true" />
+              <span>Family Cloud Contributors</span>
+            </h3>
+            <span id="contributors-count-badge" style={{ fontSize: '0.76rem', color: 'var(--text-ink-muted)', fontWeight: 500 }}>
+              {members.length} household member{members.length !== 1 ? 's' : ''}
+            </span>
           </div>
 
           <p style={{ fontSize: '0.82rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
-            Every family member who links their Google Drive expands your shared family pool with zero server costs.
+            Every family member who links their Google Drive expands the shared family pool with zero subscription fees.
           </p>
 
-          <div className="contributors-roster-list" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+          <div className="contributors-roster-list">
             {members.map((m) => {
               const linkedAccount = accounts.find(
                 (a) => a.user_id === m.user_id || (a.email && a.email.toLowerCase() === m.email.toLowerCase())
               );
               const isConnected = Boolean(linkedAccount || m.storage_connected);
-              const quotaText = linkedAccount?.cached_quota_total
-                ? api.helpers.formatBytes(linkedAccount.cached_quota_total)
-                : m.storage_contributed_bytes
-                ? api.helpers.formatBytes(m.storage_contributed_bytes)
-                : '15 GB';
+              const isUnlimitedMember = Boolean(linkedAccount?.is_unlimited || m.storage_is_unlimited);
+              const memberAvailable = linkedAccount?.available_bytes ?? m.storage_available_bytes ?? 0;
+              const memberPool = linkedAccount?.effective_capacity_bytes ?? m.storage_contributed_bytes ?? 0;
+              const badgeText = isUnlimitedMember
+                ? 'Unlimited'
+                : memberPool > 0
+                ? `${api.helpers.formatBytes(memberAvailable)} free / ${api.helpers.formatBytes(memberPool)}`
+                : 'Active Drive';
 
               return (
-                <div
-                  key={m.id}
-                  className="fd-fade-up"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '0.75rem 1rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--surface-paper-tint)',
-                    border: '1px solid var(--border-paper)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <div key={m.id} className="contributor-list-item">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
                     <div
                       style={{
-                        width: '30px',
-                        height: '30px',
+                        width: '32px',
+                        height: '32px',
                         borderRadius: '50%',
                         backgroundColor: 'var(--color-primary-container)',
                         color: 'var(--color-primary)',
@@ -758,24 +720,22 @@ export function StoragePage() {
                     >
                       {m.username.substring(0, 2).toUpperCase()}
                     </div>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.86rem', color: 'var(--text-ink)' }}>
-                        {m.username}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-ink-muted)' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: '0.86rem', color: 'var(--text-ink)' }}>{m.username}</div>
+                      <div style={{ fontSize: '0.73rem', color: 'var(--text-ink-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {linkedAccount ? `Linked: ${linkedAccount.label || linkedAccount.email}` : m.email}
                       </div>
                     </div>
                   </div>
 
                   {isConnected ? (
-                    <span className="cloud-member-badge active" style={{ fontSize: '0.75rem' }}>
-                      <i className="fab fa-google" style={{ color: '#4285F4', marginRight: '0.35rem' }} aria-hidden="true" />
-                      +{quotaText} Active
+                    <span className="cloud-member-badge active">
+                      <i className="fab fa-google" style={{ color: '#4285F4' }} aria-hidden="true" />
+                      {badgeText}
                     </span>
                   ) : (
-                    <span className="cloud-member-badge none" style={{ fontSize: '0.75rem' }}>
-                      <i className="fas fa-layer-group" style={{ marginRight: '0.35rem' }} aria-hidden="true" />
+                    <span className="cloud-member-badge none">
+                      <i className="fas fa-layer-group" aria-hidden="true" />
                       Shared Pool
                     </span>
                   )}
@@ -783,22 +743,27 @@ export function StoragePage() {
               );
             })}
           </div>
-        </div>
+        </section>
       </div>
 
       {/* Edit Label Modal */}
       <AnimatePresence>
         {editingAccount && (
           <motion.div
-            className="modal-overlay show"
+            className="modal-overlay"
             variants={modalBackdropVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            onClick={() => setEditingAccount(null)}
+            onClick={() => {
+              playSound('modalClose');
+              setEditingAccount(null);
+            }}
           >
             <motion.div
               className="famdoc-modal"
+              role="dialog"
+              aria-modal="true"
               variants={modalDialogVariants}
               initial="initial"
               animate="animate"
@@ -808,16 +773,16 @@ export function StoragePage() {
             >
               <div className="modal-header">
                 <h3 className="modal-title">Edit Drive Label</h3>
-                <button type="button" className="modal-close" onClick={() => setEditingAccount(null)}>
+                <button type="button" className="modal-close" aria-label="Close modal" onClick={() => { playSound('modalClose'); setEditingAccount(null); }}>
                   <i className="fas fa-times" aria-hidden="true" />
                 </button>
               </div>
               <form onSubmit={handleSaveLabel}>
-                <div className="modal-body" style={{ padding: '1.25rem' }}>
-                  <p style={{ fontSize: '0.82rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
-                    Choose a friendly label for <strong>{editingAccount.email}</strong> (e.g. "Dad's Drive", "Family Photos").
+                <div className="modal-body">
+                  <p style={{ fontSize: '0.84rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
+                    Choose a friendly label for <strong style={{ color: 'var(--text-ink)' }}>{editingAccount.email}</strong>.
                   </p>
-                  <div className="form-group">
+                  <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label" htmlFor="edit-drive-label">Drive Label</label>
                     <input
                       type="text"
@@ -833,12 +798,8 @@ export function StoragePage() {
                   </div>
                 </div>
                 <div className="modal-footer">
-                  <button type="button" className="btn btn-secondary" onClick={() => setEditingAccount(null)}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary">
-                    Save Label
-                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => { playSound('modalClose'); setEditingAccount(null); }}>Cancel</button>
+                  <button type="submit" className="btn btn-primary">Save Label</button>
                 </div>
               </form>
             </motion.div>
@@ -850,15 +811,20 @@ export function StoragePage() {
       <AnimatePresence>
         {assigningAccount && (
           <motion.div
-            className="modal-overlay show"
+            className="modal-overlay"
             variants={modalBackdropVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            onClick={() => setAssigningAccount(null)}
+            onClick={() => {
+              playSound('modalClose');
+              setAssigningAccount(null);
+            }}
           >
             <motion.div
               className="famdoc-modal"
+              role="dialog"
+              aria-modal="true"
               variants={modalDialogVariants}
               initial="initial"
               animate="animate"
@@ -868,16 +834,16 @@ export function StoragePage() {
             >
               <div className="modal-header">
                 <h3 className="modal-title">Assign to Family Member</h3>
-                <button type="button" className="modal-close" onClick={() => setAssigningAccount(null)}>
+                <button type="button" className="modal-close" aria-label="Close modal" onClick={() => { playSound('modalClose'); setAssigningAccount(null); }}>
                   <i className="fas fa-times" aria-hidden="true" />
                 </button>
               </div>
               <form onSubmit={handleSaveAssignment}>
-                <div className="modal-body" style={{ padding: '1.25rem' }}>
-                  <p style={{ fontSize: '0.82rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
-                    Select which household member contributed <strong>{assigningAccount.email}</strong>:
+                <div className="modal-body">
+                  <p style={{ fontSize: '0.84rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
+                    Select who contributed <strong style={{ color: 'var(--text-ink)' }}>{assigningAccount.email}</strong>:
                   </p>
-                  <div className="form-group">
+                  <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label" htmlFor="assign-member-select">Household Member</label>
                     <select
                       id="assign-member-select"
@@ -895,12 +861,8 @@ export function StoragePage() {
                   </div>
                 </div>
                 <div className="modal-footer">
-                  <button type="button" className="btn btn-secondary" onClick={() => setAssigningAccount(null)}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary">
-                    Save Assignment
-                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => { playSound('modalClose'); setAssigningAccount(null); }}>Cancel</button>
+                  <button type="submit" className="btn btn-primary">Save Assignment</button>
                 </div>
               </form>
             </motion.div>

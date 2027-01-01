@@ -1,38 +1,48 @@
 import { useConnectionStore } from '../../services/connectionManager';
 
-export function ConnectionPill() {
+interface ConnectionPillProps {
+  compact?: boolean;
+}
+
+export function ConnectionPill({ compact = false }: ConnectionPillProps) {
   const { status, latencyMs } = useConnectionStore();
 
   const config = {
     CONNECTED: {
-      color: 'bg-emerald-500',
+      dotClass: 'status-dot--connected',
       text: 'FamDoc Cloud: Connected',
-      title: latencyMs ? `Latency: ${latencyMs}ms` : 'Connected to FamDoc Cloud Vault',
+      shortText: 'Connected',
+      title: latencyMs ? `Connected to FamDoc Cloud Vault (${latencyMs}ms)` : 'Connected to FamDoc Cloud Vault',
     },
     CONNECTING: {
-      color: 'bg-amber-500 animate-pulse',
+      dotClass: 'status-dot--connecting',
       text: 'Connecting...',
-      title: 'Establishing connection...',
+      shortText: 'Syncing',
+      title: 'Establishing connection to FamDoc Cloud Vault...',
     },
     OFFLINE: {
-      color: 'bg-red-500',
+      dotClass: 'status-dot--offline',
       text: 'Offline',
-      title: 'Offline mode active',
+      shortText: 'Offline',
+      title: 'Offline mode active — changes will sync when reconnected',
     },
     ERROR: {
-      color: 'bg-red-500',
-      text: 'Connection Error',
-      title: 'Unable to reach backend',
+      dotClass: 'status-dot--error',
+      text: 'Connection Issue',
+      shortText: 'Error',
+      title: 'Unable to reach FamDoc backend server',
     },
   }[status];
 
   return (
     <div
-      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--surface-paper-tint)] text-[var(--text-ink)] border border-[var(--border-paper)] shadow-xs"
+      className={`fd-connection-pill ${compact ? 'is-compact' : ''}`}
       title={config.title}
+      role="status"
+      aria-live="polite"
     >
-      <span className={`w-2 h-2 rounded-full ${config.color}`} />
-      <span className="hidden sm:inline">{config.text}</span>
+      <span className={`fd-connection-dot ${config.dotClass}`} aria-hidden="true" />
+      {!compact && <span className="fd-connection-label">{config.text}</span>}
     </div>
   );
 }

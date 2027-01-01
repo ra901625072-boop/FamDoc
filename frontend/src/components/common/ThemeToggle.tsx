@@ -1,6 +1,7 @@
 import { Moon, Sun } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useThemeStore } from '../../stores/useThemeStore';
+import { playSound } from '../../lib/sound';
 import { springs } from '../../lib/motion';
 
 export function ThemeToggle({ className = '' }: { className?: string }) {
@@ -10,32 +11,38 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
     <motion.button
       type="button"
       id="theme-toggle"
-      onClick={toggleTheme}
+      onClick={() => {
+        playSound(theme === 'dark' ? 'toggleOn' : 'toggleOff');
+        toggleTheme();
+      }}
       whileTap={{ scale: 0.94 }}
       aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-      className={`p-2 rounded-xl transition-colors duration-200 hover:bg-[var(--surface-paper-hover)] text-[var(--text-ink-muted)] hover:text-[var(--text-ink)] border border-transparent hover:border-[var(--border-paper)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] relative overflow-hidden ${className}`}
+      title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+      className={`icon-control-btn theme-icon-btn ${className}`}
     >
       <AnimatePresence mode="wait" initial={false}>
         {theme === 'dark' ? (
-          <motion.div
+          <motion.span
             key="sun"
-            initial={{ rotate: -40, scale: 0.75, opacity: 0 }}
+            initial={{ rotate: -35, scale: 0.78, opacity: 0 }}
             animate={{ rotate: 0, scale: 1, opacity: 1 }}
-            exit={{ rotate: 40, scale: 0.75, opacity: 0 }}
+            exit={{ rotate: 35, scale: 0.78, opacity: 0 }}
             transition={springs.snappy}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
           >
-            <Sun className="w-5 h-5 text-amber-400" />
-          </motion.div>
+            <Sun className="w-4 h-4 text-amber-400" />
+          </motion.span>
         ) : (
-          <motion.div
+          <motion.span
             key="moon"
-            initial={{ rotate: 40, scale: 0.75, opacity: 0 }}
+            initial={{ rotate: 35, scale: 0.78, opacity: 0 }}
             animate={{ rotate: 0, scale: 1, opacity: 1 }}
-            exit={{ rotate: -40, scale: 0.75, opacity: 0 }}
+            exit={{ rotate: -35, scale: 0.78, opacity: 0 }}
             transition={springs.snappy}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
           >
-            <Moon className="w-5 h-5 text-[var(--color-primary)]" />
-          </motion.div>
+            <Moon className="w-4 h-4 text-[var(--color-primary)]" />
+          </motion.span>
         )}
       </AnimatePresence>
     </motion.button>

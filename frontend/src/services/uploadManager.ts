@@ -1,5 +1,6 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { resolveApiBaseUrl } from '../api/client';
+import { playSound } from '../lib/sound';
 
 export interface UploadQueueItem {
   id: string;
@@ -76,6 +77,7 @@ export const uploadService = {
       await tx.store.add(item);
     }
     await tx.done;
+    playSound('uploadStart');
     await this.notify();
     this.processQueue();
   },
@@ -130,6 +132,7 @@ export const uploadService = {
       pending.status = 'completed';
       pending.progress = 100;
       await db.put(STORE_NAME, pending);
+      playSound('success');
       await this.notify();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('famdoc:upload-completed', { detail: pending }));
@@ -139,6 +142,7 @@ export const uploadService = {
       pending.status = 'failed';
       pending.error = message;
       await db.put(STORE_NAME, pending);
+      playSound('error');
       await this.notify();
     } finally {
       isUploading = false;

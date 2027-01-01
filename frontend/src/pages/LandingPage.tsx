@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ThemeToggle } from '../components/common/ThemeToggle';
+import { SoundToggle } from '../components/common/SoundToggle';
+import { playSound } from '../lib/sound';
 import {
   modalBackdropVariants,
   modalDialogVariants,
@@ -305,6 +308,7 @@ export const LandingPage = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const scrollToSection = (id: string) => {
+    playSound('nav');
     setMobileMenuOpen(false);
     const element = document.getElementById(id);
     if (element) {
@@ -312,10 +316,25 @@ export const LandingPage = () => {
     }
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (selectedDoc) {
+          playSound('modalClose');
+          setSelectedDoc(null);
+        } else if (mobileMenuOpen) {
+          setMobileMenuOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedDoc, mobileMenuOpen]);
+
   const currentDocs = VAULT_CATEGORIES[activeCategory]?.docs || VAULT_CATEGORIES.deeds.docs;
 
   return (
-    <div className="landing-page fd-page-enter">
+    <div className="landing-page">
       {/* Ambient Multi-Layered Glow */}
       <div className="landing-ambient-glow" aria-hidden="true" />
 
@@ -368,10 +387,9 @@ export const LandingPage = () => {
 
             {/* Controls */}
             <div className="nav-controls-group">
-              <div className="nav-theme-btn guest-theme-toggle">
-                <ThemeToggle />
-              </div>
-              <Link to="/login" className="nav-login-btn" id="navLoginBtn">
+              <SoundToggle />
+              <ThemeToggle />
+              <Link to="/login" className="nav-login-btn" id="navLoginBtn" onClick={() => playSound('nav')}>
                 <i className="fas fa-sign-in-alt" aria-hidden="true" />
                 <span>Sign In</span>
               </Link>
@@ -380,23 +398,27 @@ export const LandingPage = () => {
                 className="nav-mobile-toggle"
                 id="mobileMenuToggle"
                 aria-label="Toggle navigation menu"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                aria-expanded={mobileMenuOpen}
+                onClick={() => {
+                  playSound('tap');
+                  setMobileMenuOpen(!mobileMenuOpen);
+                }}
               >
                 <i className={mobileMenuOpen ? 'fas fa-times' : 'fas fa-bars'} aria-hidden="true" />
               </button>
             </div>
           </header>
 
-          {/* Mobile Navigation Dropdown Drawer */}
+          {/* Interactive Mobile Menu Sign-In Link */}
           <AnimatePresence>
             {mobileMenuOpen && (
               <motion.div
-                className="mobile-nav-drawer"
+                className="mobile-nav-drawer active"
                 id="mobileNavDrawer"
-                initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                initial={{ opacity: 0, y: -8, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -8, scale: 0.98 }}
-                transition={springs.gentle}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={springs.snappy}
               >
                 <button type="button" onClick={() => scrollToSection('section-showcase')}>
                   <span>
@@ -574,40 +596,68 @@ export const LandingPage = () => {
 
               {/* Interactive Category Filter Tabs */}
               <div className="vault-category-tabs" role="tablist" aria-label="Vault Categories">
-                {Object.entries(VAULT_CATEGORIES).map(([key, cat]) => (
-                  <motion.button
-                    key={key}
-                    type="button"
-                    className={`vault-tab-btn ${activeCategory === key ? 'active' : ''}`}
-                    onClick={() => setActiveCategory(key)}
-                    role="tab"
-                    aria-selected={activeCategory === key}
-                    {...tactilePress}
-                  >
-                    <i className={cat.icon} aria-hidden="true" />
-                    <span>{cat.label}</span>
-                    <span className="tab-count-badge">{cat.docs.length}</span>
-                  </motion.button>
-                ))}
+                {Object.entries(VAULT_CATEGORIES).map(([key, cat]) => {
+                  const isActive = activeCategory === key;
+                  return (
+                    <motion.button
+                      key={key}
+                      type="button"
+                      className={`vault-tab-btn ${isActive ? 'active' : ''}`}
+                      onClick={() => {
+                        if (!isActive) {
+                          playSound('nav');
+                          setActiveCategory(key);
+                        }
+                      }}
+                      role="tab"
+                      aria-selected={isActive}
+                      style={{ position: 'relative' }}
+                      {...tactilePress}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="landing-tab-pill"
+                          className="vault-tab-active-bg"
+                          transition={springs.snappy}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <i className={cat.icon} aria-hidden="true" />
+                        <span>{cat.label}</span>
+                        <span className="tab-count-badge tabular-nums">{cat.docs.length}</span>
+                      </span>
+                    </motion.button>
+                  );
+                })}
               </div>
 
               {/* Dynamic Documents Grid */}
-              <div className="vault-documents-grid" role="region" aria-live="polite">
+              <div role="region" aria-live="polite" className="vault-documents-shell">
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={activeCategory}
-                    className="vault-documents-grid-inner"
+                    className="vault-documents-grid"
                     variants={fadeInVariants}
                     initial="initial"
                     animate="animate"
                     exit="exit"
-                    style={{ display: 'contents' }}
                   >
                     {currentDocs.map((doc) => (
                       <motion.article
                         key={doc.id}
                         className="showcase-doc-card"
-                        onClick={() => setSelectedDoc(doc)}
+                        onClick={() => {
+                          playSound('preview');
+                          setSelectedDoc(doc);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            playSound('preview');
+                            setSelectedDoc(doc);
+                          }
+                        }}
                         tabIndex={0}
                         role="button"
                         aria-label={`Preview ${doc.title}`}
@@ -631,16 +681,9 @@ export const LandingPage = () => {
                             <span className="doc-security-seal">
                               <i className="fas fa-lock" aria-hidden="true" /> {doc.badge}
                             </span>
-                            <button
-                              type="button"
-                              className="doc-preview-trigger"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedDoc(doc);
-                              }}
-                            >
-                              <i className="fas fa-eye" aria-hidden="true" /> Preview
-                            </button>
+                            <span className="doc-preview-trigger" aria-hidden="true">
+                              <i className="fas fa-eye" /> Preview
+                            </span>
                           </div>
                         </div>
                       </motion.article>
@@ -1069,88 +1112,101 @@ export const LandingPage = () => {
         </div>
       </footer>
 
-      {/* Interactive Document Preview Modal */}
-      <AnimatePresence>
-        {selectedDoc && (
-          <motion.div
-            className="vault-modal-overlay active"
-            id="vaultPreviewModal"
-            role="dialog"
-            aria-modal="true"
-            variants={modalBackdropVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            onClick={() => setSelectedDoc(null)}
-          >
-            <motion.div
-              className="vault-modal-box"
-              variants={modalDialogVariants}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="modal-header">
-                <h3 id="modalDocTitle">{selectedDoc.title}</h3>
-                <button
-                  type="button"
-                  className="modal-close-btn"
-                  id="modalCloseBtn"
-                  aria-label="Close preview modal"
-                  onClick={() => setSelectedDoc(null)}
+      {/* Interactive Document Preview Modal (Portaled to body so position:fixed is always viewport-anchored) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {selectedDoc && (
+              <motion.div
+                className="vault-modal-overlay active"
+                id="vaultPreviewModal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="modalDocTitle"
+                variants={modalBackdropVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                onClick={() => {
+                  playSound('modalClose');
+                  setSelectedDoc(null);
+                }}
+              >
+                <motion.div
+                  className="vault-modal-box"
+                  variants={modalDialogVariants}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  <i className="fas fa-times" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="modal-body">
-                <div className="modal-preview-canvas">
-                  <i className={selectedDoc.icon} id="modalDocIcon" aria-hidden="true" />
-                  <h4 id="modalDocHeadline">{selectedDoc.title}</h4>
-                  <p id="modalDocSummary">{selectedDoc.previewSummary}</p>
-                </div>
-                <div className="modal-meta-grid">
-                  <div className="meta-row">
-                    <span className="label">Vault Storage Node</span>
-                    <span className="val" id="modalDocDrive">
-                      {selectedDoc.drive}
-                    </span>
+                  <div className="modal-header">
+                    <h3 id="modalDocTitle">{selectedDoc.title}</h3>
+                    <button
+                      type="button"
+                      className="modal-close-btn"
+                      id="modalCloseBtn"
+                      aria-label="Close preview modal"
+                      onClick={() => {
+                        playSound('modalClose');
+                        setSelectedDoc(null);
+                      }}
+                    >
+                      <i className="fas fa-times" aria-hidden="true" />
+                    </button>
                   </div>
-                  <div className="meta-row">
-                    <span className="label">Uploader</span>
-                    <span className="val" id="modalDocUploader">
-                      {selectedDoc.uploader}
-                    </span>
+                  <div className="modal-body">
+                    <div className="modal-preview-canvas">
+                      <i className={selectedDoc.icon} id="modalDocIcon" aria-hidden="true" />
+                      <h4 id="modalDocHeadline">{selectedDoc.title}</h4>
+                      <p id="modalDocSummary">{selectedDoc.previewSummary}</p>
+                    </div>
+                    <div className="modal-meta-grid">
+                      <div className="meta-row">
+                        <span className="label">Vault Storage Node</span>
+                        <span className="val" id="modalDocDrive">{selectedDoc.drive}</span>
+                      </div>
+                      <div className="meta-row">
+                        <span className="label">Uploader</span>
+                        <span className="val" id="modalDocUploader">{selectedDoc.uploader}</span>
+                      </div>
+                      <div className="meta-row">
+                        <span className="label">File Size</span>
+                        <span className="val tabular-nums" id="modalDocSize">{selectedDoc.size}</span>
+                      </div>
+                      <div className="meta-row">
+                        <span className="label">Security Seal</span>
+                        <span className="val" id="modalDocSecurity">Fernet AES-128 Encrypted</span>
+                      </div>
+                      <div className="meta-row" style={{ gridColumn: 'span 2' }}>
+                        <span className="label">Cryptographic Checksum</span>
+                        <span className="val" id="modalDocSha" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
+                          {selectedDoc.sha}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="meta-row">
-                    <span className="label">File Size</span>
-                    <span className="val" id="modalDocSize">
-                      {selectedDoc.size}
-                    </span>
+                  <div className="modal-footer">
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        playSound('modalClose');
+                        setSelectedDoc(null);
+                      }}
+                    >
+                      Close
+                    </button>
+                    <Link to="/register" className="btn btn-primary" id="modalCtaBtn" onClick={() => playSound('nav')}>
+                      Secure Your Documents &rarr;
+                    </Link>
                   </div>
-                  <div className="meta-row">
-                    <span className="label">Security Seal</span>
-                    <span className="val" id="modalDocSecurity">
-                      Fernet AES-128 Encrypted
-                    </span>
-                  </div>
-                  <div className="meta-row" style={{ gridColumn: 'span 2' }}>
-                    <span className="label">Cryptographic Checksum</span>
-                    <span className="val" id="modalDocSha" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
-                      {selectedDoc.sha}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setSelectedDoc(null)}>
-                  Close
-                </button>
-                <Link to="/register" className="btn btn-primary" id="modalCtaBtn">
-                  Secure Your Documents &rarr;
-                </Link>
-              </div>
-            </motion.div>
-          </motion.div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 };

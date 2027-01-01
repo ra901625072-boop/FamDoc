@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from 'react-router-dom';
+import { MotionConfig } from 'motion/react';
 import { router } from './router';
 import { useThemeStore } from './stores/useThemeStore';
 import { useEffect } from 'react';
+import { ToastViewport } from './components/common/ToastViewport';
+import { ConfirmDialog } from './components/common/ConfirmDialog';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,11 +21,16 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <MotionConfig reducedMotion="user">
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+        <ToastViewport />
+        <ConfirmDialog />
+      </QueryClientProvider>
+    </MotionConfig>
   );
 }

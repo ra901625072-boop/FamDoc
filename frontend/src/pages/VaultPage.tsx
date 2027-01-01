@@ -15,19 +15,19 @@ import {
 import { api } from '../api/client';
 import { useVaultStore } from '../stores/useVaultStore';
 import { uploadService } from '../services/uploadManager';
+import { confirmDialog } from '../stores/useConfirmStore';
+import { toast } from '../stores/useToastStore';
+import { playSound } from '../lib/sound';
 import type { FileItem, Folder } from '../api/types';
 import {
   modalBackdropVariants,
   modalDialogVariants,
   dropdownVariants,
-  staggerContainerVariants,
-  staggerItemVariants,
-  emptyStateFloatVariants,
   springs,
 } from '../lib/motion';
 
 export function VaultPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const {
     currentFolderId,
     setCurrentFolderId,
@@ -60,8 +60,8 @@ export function VaultPage() {
   const [isDragOver, setIsDragOver] = useState(false);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [mobileFabOpen, setMobileFabOpen] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(1);
 
-  // Queries & Mutations
   const { data: allFolders = [], refetch: refetchFolders } = useFolders();
   const { data: allFiles = [], refetch: refetchFiles } = useFiles(currentFolderId);
   const createFolderMut = useCreateFolder();
@@ -72,7 +72,6 @@ export function VaultPage() {
   const moveFileMut = useMoveFile();
   const deleteFileMut = useDeleteFile();
 
-  // Close active menu when clicking outside
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
@@ -84,7 +83,6 @@ export function VaultPage() {
     return () => window.removeEventListener('click', handleOutsideClick);
   }, []);
 
-  // Handle URL deep links (?folder_id=123, ?action=new-folder, ?action=upload, ?preview=123)
   useEffect(() => {
     const fid = searchParams.get('folder_id');
     if (fid) {
@@ -102,14 +100,11 @@ export function VaultPage() {
     }
   }, [searchParams, setCurrentFolderId, allFiles, setActivePreviewFile]);
 
-  // Current subfolders & files
   const currentSubfolders = allFolders.filter((f) =>
     currentFolderId === null ? !f.parent_id : f.parent_id === currentFolderId
   );
-
   const currentFolder = allFolders.find((f) => f.id === currentFolderId);
 
-  // Filter files by search & category
   const filteredFiles = allFiles.filter((file) => {
     if (searchQuery && !file.filename.toLowerCase().includes(searchQuery.toLowerCase())) {
       return false;
@@ -128,8 +123,6 @@ export function VaultPage() {
     return true;
   });
 
-  // Breadcrumbs chain
-  const [previewZoom, setPreviewZoom] = useState(1);
   useEffect(() => {
     setPreviewZoom(1);
   }, [activePreviewFile?.id]);
@@ -139,90 +132,53 @@ export function VaultPage() {
   const hasNextFile = activeFileIndex >= 0 && activeFileIndex < filteredFiles.length - 1;
 
   const handlePrevFile = () => {
-    if (hasPrevFile) setActivePreviewFile(filteredFiles[activeFileIndex - 1]);
+    if (hasPrevFile) {
+      playSound('nav');
+      setActivePreviewFile(filteredFiles[activeFileIndex - 1]);
+    }
   };
 
   const handleNextFile = () => {
-    if (hasNextFile) setActivePreviewFile(filteredFiles[activeFileIndex + 1]);
+    if (hasNextFile) {
+      playSound('nav');
+      setActivePreviewFile(filteredFiles[activeFileIndex + 1]);
+    }
   };
 
   useEffect(() => {
-    if (!activePreviewFile) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setActivePreviewFile(null);
-      } else if (e.key === 'ArrowLeft' && hasPrevFile) {
-        handlePrevFile();
-      } else if (e.key === 'ArrowRight' && hasNextFile) {
-        handleNextFile();
-      } else if (e.key === '+' || e.key === '=') {
-        setPreviewZoom((z) => Math.min(3, z + 0.25));
-      } else if (e.key === '-') {
-        setPreviewZoom((z) => Math.max(0.5, z - 0.25));
-      } else if (e.key === '0') {
-        setPreviewZoom(1);
+        if (activeMenuId) setActiveMenuId(null);
+        else if (isNewFolderOpen) {
+          playSound('modalClose');
+          setIsNewFolderOpen(false);
+        } else if (renamingItem) {
+          playSound('modalClose');
+          setRenamingItem(null);
+        } else if (movingItem) {
+          playSound('modalClose');
+          setMovingItem(null);
+        } else if (isBulkMoveOpen) {
+          playSound('modalClose');
+          setIsBulkMoveOpen(false);
+        } else if (activeShareFile) {
+          playSound('modalClose');
+          setActiveShareFile(null);
+        } else if (activePreviewFile) {
+          playSound('modalClose');
+          setActivePreviewFile(null);
+        }
       }
+      if (!activePreviewFile) return;
+      if (e.key === 'ArrowLeft' && hasPrevFile) handlePrevFile();
+      else if (e.key === 'ArrowRight' && hasNextFile) handleNextFile();
+      else if (e.key === '+' || e.key === '=') setPreviewZoom((z) => Math.min(3, z + 0.25));
+      else if (e.key === '-') setPreviewZoom((z) => Math.max(0.5, z - 0.25));
+      else if (e.key === '0') setPreviewZoom(1);
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activePreviewFile, hasPrevFile, hasNextFile, activeFileIndex]);
-
-  const getBreadcrumbs = (): Array<{ id: number | null; name: string }> => {
-    const chain: Array<{ id: number | null; name: string }> = [{ id: null, name: 'Root Vault' }];
-    if (!currentFolderId) return chain;
-
-    let curr: Folder | undefined = currentFolder;
-    const path: Array<{ id: number | null; name: string }> = [];
-    while (curr) {
-      path.unshift({ id: curr.id, name: curr.name });
-      curr = allFolders.find((f) => f.id === curr?.parent_id);
-    }
-    return [...chain, ...path];
-  };
-
-  const handleCreateFolder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newFolderName.trim()) return;
-    try {
-      await createFolderMut.mutateAsync({ name: newFolderName.trim(), parentId: currentFolderId });
-      setNewFolderName('');
-      setIsNewFolderOpen(false);
-      refetchFolders();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to create folder.');
-    }
-  };
-
-  const handleRename = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!renamingItem || !renameValue.trim()) return;
-    try {
-      if (renamingItem.type === 'folder') {
-        await renameFolderMut.mutateAsync({ folderId: renamingItem.id, name: renameValue.trim() });
-      } else {
-        await renameFileMut.mutateAsync({ fileId: renamingItem.id, filename: renameValue.trim() });
-      }
-      setRenamingItem(null);
-      refetchFolders();
-      refetchFiles();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to rename item.');
-    }
-  };
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      uploadService.addFiles(e.target.files, currentFolderId);
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      uploadService.addFiles(e.dataTransfer.files, currentFolderId);
-    }
-  };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, [activePreviewFile, hasPrevFile, hasNextFile, activeFileIndex, activeMenuId, isNewFolderOpen, renamingItem, movingItem, isBulkMoveOpen, activeShareFile]);
 
   useEffect(() => {
     const handleUploadCompleted = () => {
@@ -233,6 +189,76 @@ export function VaultPage() {
     return () => window.removeEventListener('famdoc:upload-completed', handleUploadCompleted);
   }, [refetchFiles, refetchFolders]);
 
+  const getBreadcrumbs = (): Array<{ id: number | null; name: string }> => {
+    const chain: Array<{ id: number | null; name: string }> = [{ id: null, name: 'Root Vault' }];
+    if (!currentFolderId) return chain;
+    let curr: Folder | undefined = currentFolder;
+    const path: Array<{ id: number | null; name: string }> = [];
+    while (curr) {
+      path.unshift({ id: curr.id, name: curr.name });
+      curr = allFolders.find((f) => f.id === curr?.parent_id);
+    }
+    return [...chain, ...path];
+  };
+
+  const handleClearSelection = () => {
+    setSelectedFolderIds([]);
+    clearSelectedFiles();
+  };
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newFolderName.trim();
+    if (!name) return;
+    try {
+      await createFolderMut.mutateAsync({ name, parentId: currentFolderId });
+      setNewFolderName('');
+      setIsNewFolderOpen(false);
+      toast.success(`Created folder "${name}".`);
+      refetchFolders();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create folder.');
+    }
+  };
+
+  const handleRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingItem || !renameValue.trim()) return;
+    const nextName = renameValue.trim();
+    try {
+      if (renamingItem.type === 'folder') {
+        await renameFolderMut.mutateAsync({ folderId: renamingItem.id, name: nextName });
+      } else {
+        await renameFileMut.mutateAsync({ fileId: renamingItem.id, filename: nextName });
+      }
+      setRenamingItem(null);
+      toast.success(`Renamed to "${nextName}".`);
+      refetchFolders();
+      refetchFiles();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to rename item.');
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      const count = e.target.files.length;
+      uploadService.addFiles(e.target.files, currentFolderId);
+      toast.info(`Added ${count} file${count > 1 ? 's' : ''} to upload queue.`, { sound: false });
+      e.target.value = '';
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const count = e.dataTransfer.files.length;
+      uploadService.addFiles(e.dataTransfer.files, currentFolderId);
+      toast.info(`Dropped ${count} file${count > 1 ? 's' : ''} into upload queue.`, { sound: false });
+    }
+  };
+
   const handleMoveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!movingItem) return;
@@ -242,16 +268,18 @@ export function VaultPage() {
       } else {
         await moveFileMut.mutateAsync({ fileId: movingItem.id, folderId: destinationFolderId });
       }
+      toast.success(`Moved "${movingItem.name}".`);
       setMovingItem(null);
       refetchFolders();
       refetchFiles();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to move item.');
+      toast.error(err instanceof Error ? err.message : 'Failed to move item.');
     }
   };
 
   const handleBulkMoveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const count = selectedFolderIds.length + selectedFileIds.length;
     try {
       for (const folderId of selectedFolderIds) {
         await moveFolderMut.mutateAsync({ folderId, parentId: bulkDestinationFolderId });
@@ -261,17 +289,54 @@ export function VaultPage() {
       }
       handleClearSelection();
       setIsBulkMoveOpen(false);
+      toast.success(`Moved ${count} item${count > 1 ? 's' : ''}.`);
       refetchFolders();
       refetchFiles();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to move selected items.');
+      toast.error(err instanceof Error ? err.message : 'Failed to move selected items.');
+    }
+  };
+
+  const handleDeleteFolder = async (folder: Folder) => {
+    setActiveMenuId(null);
+    const ok = await confirmDialog({
+      title: `Move "${folder.name}" to trash?`,
+      description: 'You can recover this folder and its contents later from the Recycle Bin.',
+      confirmLabel: 'Move to Trash',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await deleteFolderMut.mutateAsync(folder.id);
+      toast.info(`Moved "${folder.name}" to Recycle Bin.`, { sound: false });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete folder.');
+    }
+  };
+
+  const handleDeleteFile = async (file: FileItem) => {
+    setActiveMenuId(null);
+    const ok = await confirmDialog({
+      title: `Move "${file.filename}" to trash?`,
+      description: 'This file will remain recoverable in the Recycle Bin until permanently purged.',
+      confirmLabel: 'Move to Trash',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await deleteFileMut.mutateAsync(file.id);
+      toast.info(`Moved "${file.filename}" to Recycle Bin.`, { sound: false });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to move file to trash.');
     }
   };
 
   const toggleSelectFolder = (folderId: number) => {
-    setSelectedFolderIds((prev) =>
-      prev.includes(folderId) ? prev.filter((id) => id !== folderId) : [...prev, folderId]
-    );
+    setSelectedFolderIds((prev) => {
+      const exists = prev.includes(folderId);
+      playSound(exists ? 'toggleOff' : 'toggleOn');
+      return exists ? prev.filter((id) => id !== folderId) : [...prev, folderId];
+    });
   };
 
   const totalSelectableCount = currentSubfolders.length + filteredFiles.length;
@@ -280,47 +345,183 @@ export function VaultPage() {
 
   const handleToggleSelectAll = () => {
     if (isAllSelected) {
-      setSelectedFolderIds([]);
-      clearSelectedFiles();
+      playSound('toggleOff');
+      handleClearSelection();
     } else {
+      playSound('toggleOn');
       setSelectedFolderIds(currentSubfolders.map((f) => f.id));
       selectAllFiles(filteredFiles.map((f) => f.id));
     }
   };
 
-  const handleClearSelection = () => {
-    setSelectedFolderIds([]);
-    clearSelectedFiles();
-  };
-
   const handleBulkDelete = async () => {
     const total = selectedFolderIds.length + selectedFileIds.length;
-    if (!confirm(`Move ${total} selected item${total > 1 ? 's' : ''} to trash?`)) return;
+    const ok = await confirmDialog({
+      title: `Move ${total} item${total > 1 ? 's' : ''} to trash?`,
+      description: 'Selected folders and files will be moved to the Recycle Bin and can be restored by any family member.',
+      confirmLabel: `Trash ${total} Item${total > 1 ? 's' : ''}`,
+      tone: 'danger',
+    });
+    if (!ok) return;
 
-    for (const folderId of selectedFolderIds) {
-      await deleteFolderMut.mutateAsync(folderId);
+    try {
+      for (const folderId of selectedFolderIds) {
+        await deleteFolderMut.mutateAsync(folderId);
+      }
+      for (const fileId of selectedFileIds) {
+        await deleteFileMut.mutateAsync(fileId);
+      }
+      handleClearSelection();
+      toast.info(`Moved ${total} item${total > 1 ? 's' : ''} to Recycle Bin.`, { sound: false });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete selected items.');
     }
-    for (const fileId of selectedFileIds) {
-      await deleteFileMut.mutateAsync(fileId);
-    }
-    handleClearSelection();
   };
+
+  const openFilePreview = (file: FileItem) => {
+    playSound('preview');
+    setActivePreviewFile(file);
+  };
+
+  const renderFolderMenu = (folder: Folder, isMenuOpen: boolean) => (
+    <AnimatePresence>
+      {isMenuOpen && (
+        <motion.div
+          className="dropdown-menu show"
+          variants={dropdownVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="dropdown-item"
+            onClick={() => {
+              playSound('modalOpen');
+              setRenamingItem({ id: folder.id, name: folder.name, type: 'folder' });
+              setRenameValue(folder.name);
+              setActiveMenuId(null);
+            }}
+          >
+            <i className="fas fa-edit" aria-hidden="true" /> Rename
+          </button>
+          <button
+            type="button"
+            className="dropdown-item"
+            onClick={() => {
+              playSound('modalOpen');
+              setMovingItem({ id: folder.id, name: folder.name, type: 'folder' });
+              setDestinationFolderId(null);
+              setActiveMenuId(null);
+            }}
+          >
+            <i className="fas fa-arrows-alt" aria-hidden="true" /> Move
+          </button>
+          <button
+            type="button"
+            className="dropdown-item danger"
+            onClick={() => handleDeleteFolder(folder)}
+          >
+            <i className="fas fa-trash-alt" aria-hidden="true" /> Move to Trash
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  const renderFileMenu = (file: FileItem, isMenuOpen: boolean) => (
+    <AnimatePresence>
+      {isMenuOpen && (
+        <motion.div
+          className="dropdown-menu show"
+          variants={dropdownVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <a
+            href={api.files.getDownloadUrl(file.id, file.preview_token)}
+            download={api.helpers.ensureFilenameWithExtension(file.filename, file.file_type)}
+            className="dropdown-item"
+            onClick={(e) => {
+              e.stopPropagation();
+              playSound('tap');
+            }}
+          >
+            <i className="fas fa-download" aria-hidden="true" /> Download
+          </a>
+          <button
+            type="button"
+            className="dropdown-item"
+            onClick={() => {
+              playSound('modalOpen');
+              setActiveShareFile(file);
+              setActiveMenuId(null);
+            }}
+          >
+            <i className="fas fa-share-alt" aria-hidden="true" /> Share
+          </button>
+          <button
+            type="button"
+            className="dropdown-item"
+            onClick={() => {
+              playSound('modalOpen');
+              setRenamingItem({ id: file.id, name: file.filename, type: 'file' });
+              setRenameValue(file.filename);
+              setActiveMenuId(null);
+            }}
+          >
+            <i className="fas fa-edit" aria-hidden="true" /> Rename
+          </button>
+          <button
+            type="button"
+            className="dropdown-item"
+            onClick={() => {
+              playSound('modalOpen');
+              setMovingItem({ id: file.id, name: file.filename, type: 'file' });
+              setDestinationFolderId(currentFolderId);
+              setActiveMenuId(null);
+            }}
+          >
+            <i className="fas fa-arrows-alt" aria-hidden="true" /> Move
+          </button>
+          <button
+            type="button"
+            className="dropdown-item danger"
+            onClick={() => handleDeleteFile(file)}
+          >
+            <i className="fas fa-trash-alt" aria-hidden="true" /> Move to Trash
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  const canThumb = (file: FileItem) =>
+    file.file_type?.toLowerCase().startsWith('image/') ||
+    /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(file.filename) ||
+    file.file_type === 'application/pdf' ||
+    file.filename.toLowerCase().endsWith('.pdf');
 
   return (
     <div
-      className="fd-fade-in relative min-h-screen"
+      className="relative"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragOver(true);
       }}
-      onDragLeave={() => setIsDragOver(false)}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragOver(false);
+      }}
       onDrop={handleDrop}
     >
-      {/* Authentic Content Header */}
-      <div className="content-header fd-fade-in">
+      {/* Content Header */}
+      <div className="content-header">
         <div>
           <h1 className="page-title">Shared Vault</h1>
-          <p className="page-subtitle">Your family's secure document archive.</p>
+          <p className="page-subtitle">Your family&apos;s organized document and keepsake archive.</p>
         </div>
         <div className="toolbar-actions">
           <input
@@ -335,7 +536,10 @@ export function VaultPage() {
             className="btn btn-secondary"
             id="btn-new-folder"
             type="button"
-            onClick={() => setIsNewFolderOpen(true)}
+            onClick={() => {
+              playSound('modalOpen');
+              setIsNewFolderOpen(true);
+            }}
           >
             <i className="fas fa-folder-plus" aria-hidden="true" />
             <span>New Folder</span>
@@ -344,7 +548,10 @@ export function VaultPage() {
             className="btn btn-primary"
             id="btn-upload-file"
             type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              playSound('tap');
+              fileInputRef.current?.click();
+            }}
           >
             <i className="fas fa-cloud-upload-alt" aria-hidden="true" />
             <span>Upload File</span>
@@ -352,81 +559,87 @@ export function VaultPage() {
         </div>
       </div>
 
-      {/* Drag & Drop Overlay Indicator */}
+      {/* Drag & Drop Overlay */}
       <AnimatePresence>
         {isDragOver && (
           <motion.div
             id="drag-overlay"
-            className="show"
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={springs.snappy}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
           >
-            <i className="fas fa-cloud-upload-alt" style={{ fontSize: '4rem' }} aria-hidden="true" />
-            <h2 style={{ fontFamily: 'var(--font-serif)', fontWeight: 800 }}>Drop Files Anywhere to Upload</h2>
-            <p style={{ color: 'rgba(255, 255, 255, 0.8)', fontSize: '0.9rem' }}>
-              Uploading to {currentFolder?.name || 'Root Vault'}
-            </p>
+            <motion.div
+              className="drag-overlay-box"
+              initial={{ scale: 0.96 }}
+              animate={{ scale: 1 }}
+              transition={springs.snappy}
+            >
+              <i className="fas fa-cloud-upload-alt" style={{ fontSize: '3.25rem', color: '#60A5FA', marginBottom: '0.75rem', display: 'block' }} aria-hidden="true" />
+              <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.35rem', color: '#FFFFFF' }}>
+                Drop files to upload
+              </h2>
+              <p style={{ color: 'rgba(241, 245, 249, 0.8)', fontSize: '0.88rem', marginTop: '0.25rem' }}>
+                Destination: {currentFolder?.name || 'Root Vault'}
+              </p>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Main Browser Surface */}
+      {/* Main Explorer Surface */}
       <div id="explorer-container" className="explorer-container">
-        {/* Browser Toolbar with Breadcrumbs, Search, Filter, View Toggles */}
-        <div className="browser-toolbar fd-fade-in">
-          {/* Breadcrumbs */}
-          <div className="browser-breadcrumbs" id="breadcrumbs">
+        <div className="browser-toolbar">
+          <nav className="browser-breadcrumbs" id="breadcrumbs" aria-label="Folder breadcrumbs">
             {getBreadcrumbs().map((b, idx, arr) =>
               idx === arr.length - 1 ? (
                 <span key={b.id ?? 'root'} className="breadcrumb-current">
                   {b.name}
                 </span>
               ) : (
-                <span key={b.id ?? 'root'} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span key={b.id ?? 'root'} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                   <a
                     href={`#/vault${b.id ? `?folder_id=${b.id}` : ''}`}
                     className="breadcrumb-link"
                     onClick={(e) => {
                       e.preventDefault();
+                      playSound('nav');
                       setCurrentFolderId(b.id);
                       handleClearSelection();
                     }}
                   >
                     {b.name}
                   </a>
-                  <span className="breadcrumb-separator">
-                    <i className="fas fa-chevron-right" style={{ fontSize: '0.75rem' }} aria-hidden="true" />
+                  <span className="breadcrumb-separator" aria-hidden="true">
+                    <i className="fas fa-chevron-right" style={{ fontSize: '0.68rem' }} />
                   </span>
                 </span>
               )
             )}
-          </div>
+          </nav>
 
-          {/* Right Toolbar Controls */}
-          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            {/* Search Input */}
+          <div className="browser-controls">
             <div className="search-input-wrapper">
               <i className="fas fa-search" aria-hidden="true" />
               <input
-                type="text"
+                type="search"
                 id="vault-search"
                 className="form-control"
                 placeholder="Search files..."
+                aria-label="Search files in current folder"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ padding: '0.5rem 1rem 0.5rem 2.25rem', fontSize: '0.85rem', width: '180px' }}
               />
             </div>
 
-            {/* Filter Category Select */}
             <select
               id="filter-type"
-              className="form-control"
+              className="form-control vault-filter-select"
+              aria-label="Filter by format"
               value={selectedCategory || ''}
-              onChange={(e) => setSelectedCategory(e.target.value || null)}
-              style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', width: 'auto', height: 'auto' }}
+              onChange={(e) => {
+                playSound('tap');
+                setSelectedCategory(e.target.value || null);
+              }}
             >
               <option value="">All Formats</option>
               <option value="video">Videos</option>
@@ -437,42 +650,48 @@ export function VaultPage() {
               <option value="text">Text Files</option>
             </select>
 
-            {/* View Mode Toggle */}
-            <div
-              style={{
-                display: 'flex',
-                border: '1px solid var(--border-paper)',
-                borderRadius: 'var(--radius-md)',
-                overflow: 'hidden',
-                backgroundColor: 'var(--surface-paper-tint)',
-              }}
-            >
+            <div className="view-toggle-group" role="group" aria-label="View layout">
               <button
                 type="button"
                 className={`view-toggle-btn ${viewMode === 'grid' ? 'active' : ''}`}
                 id="toggle-grid"
-                style={{ border: 'none', padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
                 aria-label="Grid View"
-                onClick={() => setViewMode('grid')}
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => {
+                  if (viewMode !== 'grid') {
+                    playSound('toggleOn');
+                    setViewMode('grid');
+                  }
+                }}
               >
+                {viewMode === 'grid' && (
+                  <motion.span layoutId="vault-view-pill" className="view-toggle-active-bg" transition={springs.snappy} />
+                )}
                 <i className="fas fa-th-large" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 className={`view-toggle-btn ${viewMode === 'list' ? 'active' : ''}`}
                 id="toggle-list"
-                style={{ border: 'none', padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
                 aria-label="List View"
-                onClick={() => setViewMode('list')}
+                aria-pressed={viewMode === 'list'}
+                onClick={() => {
+                  if (viewMode !== 'list') {
+                    playSound('toggleOff');
+                    setViewMode('list');
+                  }
+                }}
               >
+                {viewMode === 'list' && (
+                  <motion.span layoutId="vault-view-pill" className="view-toggle-active-bg" transition={springs.snappy} />
+                )}
                 <i className="fas fa-list" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Select All Checkbox */}
             <label
               className="fd-select-checkbox-container"
-              style={{ marginLeft: '0.5rem', marginRight: 0 }}
+              style={{ marginLeft: '0.2rem', marginRight: 0 }}
               title="Select all items in folder"
             >
               <input
@@ -486,48 +705,124 @@ export function VaultPage() {
           </div>
         </div>
 
-        {/* Items Container: Grid or List */}
+        {/* Explorer Items */}
         <div
           id="items-wrapper"
           className={viewMode === 'grid' ? 'items-grid' : 'items-list'}
-          style={{ display: viewMode === 'grid' ? 'grid' : 'flex', width: '100%', minHeight: '350px' }}
+          style={{ minHeight: '340px' }}
         >
-          {/* Empty State when no folders or files */}
           {currentSubfolders.length === 0 && filteredFiles.length === 0 ? (
             <div
               id="explorer-empty"
-              className="empty-state fd-fade-in"
-              style={{ display: 'flex', gridColumn: '1 / -1', width: '100%', minHeight: '350px' }}
+              className="empty-state famdoc-card"
+              style={{ gridColumn: '1 / -1', width: '100%', minHeight: '340px', borderStyle: 'dashed' }}
             >
-              <motion.div variants={emptyStateFloatVariants} animate="animate">
-                <i className="fas fa-folder-open empty-state-icon" aria-hidden="true" />
-              </motion.div>
-              <h3 className="empty-state-title">This folder is empty</h3>
-              <p className="empty-state-text">Drag and drop files here, or click upload to add family records.</p>
+              <i className="fas fa-folder-open empty-state-icon" aria-hidden="true" />
+              <h3 className="empty-state-title">
+                {searchQuery || selectedCategory ? 'No matching files' : 'This folder is empty'}
+              </h3>
+              <p className="empty-state-text">
+                {searchQuery || selectedCategory
+                  ? 'Try adjusting your search or clearing the format filter.'
+                  : 'Drag and drop files here, or upload documents to preserve them in your family vault.'}
+              </p>
+              {!searchQuery && !selectedCategory && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ marginTop: '0.5rem' }}
+                  onClick={() => {
+                    playSound('tap');
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  <i className="fas fa-cloud-upload-alt" aria-hidden="true" />
+                  <span>Upload your first file</span>
+                </button>
+              )}
             </div>
           ) : (
             <>
-              {/* 1. Subfolders */}
+              {/* Folders */}
               {currentSubfolders.map((folder, index) => {
-              const isSelected = selectedFolderIds.includes(folder.id);
-              const isMenuOpen = activeMenuId === `folder-${folder.id}`;
+                const isSelected = selectedFolderIds.includes(folder.id);
+                const isMenuOpen = activeMenuId === `folder-${folder.id}`;
+                const openFolder = () => {
+                  playSound('nav');
+                  setCurrentFolderId(folder.id);
+                  handleClearSelection();
+                };
 
-              if (viewMode === 'list') {
+                if (viewMode === 'list') {
+                  return (
+                    <div
+                      key={`folder-${folder.id}`}
+                      role="button"
+                      tabIndex={0}
+                      className={`vault-item fd-fade-up fd-stagger ${isSelected ? 'selected' : ''} ${isMenuOpen ? 'dropdown-open' : ''}`}
+                      style={{ '--fd-delay': `${Math.min(index * 0.025, 0.16)}s` } as React.CSSProperties}
+                      onClick={openFolder}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openFolder();
+                        }
+                      }}
+                    >
+                      <label
+                        className="fd-select-checkbox-container"
+                        style={{ marginRight: 0 }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          className="item-select-checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectFolder(folder.id)}
+                        />
+                        <span className="fd-select-checkmark" />
+                      </label>
+                      <i className="item-icon folder fas fa-folder" aria-hidden="true" />
+                      <div className="item-details">
+                        <div className="item-name" title={folder.name}>{folder.name}</div>
+                        <div className="item-meta-size">{folder.file_count ?? 0} files</div>
+                        <div className="item-meta-date">{api.helpers.formatDate(folder.last_modified).split(',')[0]}</div>
+                        <div className="item-meta-uploader">Folder</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="item-actions-trigger"
+                        data-action="toggle-dropdown"
+                        aria-label={`Actions for ${folder.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          playSound('tap');
+                          setActiveMenuId(isMenuOpen ? null : `folder-${folder.id}`);
+                        }}
+                      >
+                        <i className="fas fa-ellipsis-v" aria-hidden="true" />
+                      </button>
+                      {renderFolderMenu(folder, isMenuOpen)}
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={`folder-${folder.id}`}
-                    className={`vault-item fd-fade-up fd-stagger ${isSelected ? 'selected' : ''}`}
-                    style={{ '--fd-delay': `${Math.min(index * 0.05, 0.5)}s` } as React.CSSProperties}
-                    onClick={() => {
-                      setCurrentFolderId(folder.id);
-                      handleClearSelection();
+                    role="button"
+                    tabIndex={0}
+                    className={`vault-item fd-fade-up fd-stagger ${isSelected ? 'selected' : ''} ${isMenuOpen ? 'dropdown-open' : ''}`}
+                    style={{ '--fd-delay': `${Math.min(index * 0.025, 0.16)}s` } as React.CSSProperties}
+                    onClick={openFolder}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openFolder();
+                      }
                     }}
                   >
-                    <label
-                      className="fd-select-checkbox-container"
-                      style={{ marginLeft: '0.5rem', marginRight: 0 }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <label className="fd-select-checkbox-container" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
                         className="item-select-checkbox"
@@ -536,429 +831,196 @@ export function VaultPage() {
                       />
                       <span className="fd-select-checkmark" />
                     </label>
-
-                    <i className="item-icon folder fas fa-folder" aria-hidden="true" />
-
-                    <div className="item-details">
-                      <div className="item-name" title={folder.name}>
-                        {folder.name}
-                      </div>
-                      <div className="item-meta-size">{folder.file_count ?? 0} files</div>
-                      <div className="item-meta-date">
-                        {api.helpers.formatDate(folder.last_modified).split(',')[0]}
-                      </div>
-                      <div className="item-meta-uploader">—</div>
+                    <div className="item-preview-area">
+                      <i className="item-icon folder fas fa-folder" aria-hidden="true" />
                     </div>
-
-                    <button
-                      type="button"
-                      className="item-actions-trigger"
-                      data-action="toggle-dropdown"
-                      aria-label="Actions Menu"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveMenuId(isMenuOpen ? null : `folder-${folder.id}`);
-                      }}
-                    >
-                      <i className="fas fa-ellipsis-v" aria-hidden="true" />
-                    </button>
-
-                    <div className={`dropdown-menu ${isMenuOpen ? 'show' : ''}`} onClick={(e) => e.stopPropagation()}>
+                    <div className="item-footer">
+                      <div className="item-details">
+                        <div className="item-name" title={folder.name}>{folder.name}</div>
+                        <div className="item-meta">{folder.file_count ?? 0} files</div>
+                      </div>
                       <button
                         type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setRenamingItem({ id: folder.id, name: folder.name, type: 'folder' });
-                          setRenameValue(folder.name);
-                          setActiveMenuId(null);
+                        className="item-actions-trigger"
+                        data-action="toggle-dropdown"
+                        aria-label={`Actions for ${folder.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          playSound('tap');
+                          setActiveMenuId(isMenuOpen ? null : `folder-${folder.id}`);
                         }}
                       >
-                        <i className="fas fa-edit" aria-hidden="true" /> Rename
+                        <i className="fas fa-ellipsis-v" aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setMovingItem({ id: folder.id, name: folder.name, type: 'folder' });
-                          setDestinationFolderId(null);
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-arrows-alt" aria-hidden="true" /> Move
-                      </button>
-                      <button
-                        type="button"
-                        className="dropdown-item danger"
-                        onClick={async () => {
-                          if (confirm(`Delete folder "${folder.name}"?`)) {
-                            await deleteFolderMut.mutateAsync(folder.id);
-                          }
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-trash-alt" aria-hidden="true" /> Delete
-                      </button>
+                      {renderFolderMenu(folder, isMenuOpen)}
                     </div>
                   </div>
                 );
-              }
+              })}
 
-              {/* Grid View for Folders */}
-              return (
-                <div
-                  key={`folder-${folder.id}`}
-                  className={`vault-item fd-fade-up fd-stagger ${isSelected ? 'selected' : ''}`}
-                  style={{ '--fd-delay': `${Math.min(index * 0.05, 0.5)}s` } as React.CSSProperties}
-                  onClick={() => {
-                    setCurrentFolderId(folder.id);
-                    handleClearSelection();
-                  }}
-                >
-                  <label
-                    className="fd-select-checkbox-container"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <input
-                      type="checkbox"
-                      className="item-select-checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleSelectFolder(folder.id)}
-                    />
-                    <span className="fd-select-checkmark" />
-                  </label>
+              {/* Files */}
+              {filteredFiles.map((file, index) => {
+                const isSelected = selectedFileIds.includes(file.id);
+                const isMenuOpen = activeMenuId === `file-${file.id}`;
+                const iconClass = api.helpers.getFileIconClass(file.filename, file.file_type);
+                const delay = `${Math.min((currentSubfolders.length + index) * 0.025, 0.16)}s`;
 
-                  <div className="item-preview-area">
-                    <i className="item-icon folder fas fa-folder" aria-hidden="true" />
-                  </div>
-
-                  <div className="item-footer">
-                    <div className="item-details">
-                      <div className="item-name" title={folder.name}>
-                        {folder.name}
-                      </div>
-                      <div className="item-meta">{folder.file_count ?? 0} files</div>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="item-actions-trigger"
-                      data-action="toggle-dropdown"
-                      aria-label="Actions Menu"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveMenuId(isMenuOpen ? null : `folder-${folder.id}`);
+                if (viewMode === 'list') {
+                  return (
+                    <div
+                      key={`file-${file.id}`}
+                      role="button"
+                      tabIndex={0}
+                      className={`vault-item fd-fade-up fd-stagger ${isSelected ? 'selected' : ''} ${isMenuOpen ? 'dropdown-open' : ''}`}
+                      style={{ '--fd-delay': delay } as React.CSSProperties}
+                      onClick={() => openFilePreview(file)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openFilePreview(file);
+                        }
                       }}
                     >
-                      <i className="fas fa-ellipsis-v" aria-hidden="true" />
-                    </button>
-
-                    <div className={`dropdown-menu ${isMenuOpen ? 'show' : ''}`} onClick={(e) => e.stopPropagation()}>
+                      <label
+                        className="fd-select-checkbox-container"
+                        style={{ marginRight: 0 }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          className="item-select-checkbox"
+                          checked={isSelected}
+                          onChange={() => {
+                            playSound(isSelected ? 'toggleOff' : 'toggleOn');
+                            toggleSelectFile(file.id);
+                          }}
+                        />
+                        <span className="fd-select-checkmark" />
+                      </label>
+                      <div className="thumbnail-wrapper">
+                        <i className={`item-icon ${iconClass} thumbnail-fallback`} aria-hidden="true" />
+                        {canThumb(file) && (
+                          <img
+                            className="item-icon item-thumbnail"
+                            src={api.files.getPreviewUrl(file.id, file.preview_token, true)}
+                            alt=""
+                            loading="lazy"
+                            onLoad={(e) => {
+                              e.currentTarget.classList.add('loaded');
+                              const fallback = e.currentTarget.parentElement?.querySelector('.thumbnail-fallback') as HTMLElement | null;
+                              if (fallback) fallback.style.opacity = '0';
+                            }}
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                              const fallback = e.currentTarget.parentElement?.querySelector('.thumbnail-fallback') as HTMLElement | null;
+                              if (fallback) fallback.style.opacity = '1';
+                            }}
+                          />
+                        )}
+                      </div>
+                      <div className="item-details">
+                        <div className="item-name" title={file.filename} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.filename}</span>
+                          <span className="file-format-pill">{api.helpers.getFileFormatLabel(file.filename, file.file_type)}</span>
+                        </div>
+                        <div className="item-meta-size">{api.helpers.formatBytes(file.file_size ?? file.size_bytes ?? 0)}</div>
+                        <div className="item-meta-date">{api.helpers.formatDate(file.created_at ?? file.upload_date).split(',')[0]}</div>
+                        <div className="item-meta-uploader">Document</div>
+                      </div>
                       <button
                         type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setRenamingItem({ id: folder.id, name: folder.name, type: 'folder' });
-                          setRenameValue(folder.name);
-                          setActiveMenuId(null);
+                        className="item-actions-trigger"
+                        data-action="toggle-dropdown"
+                        aria-label={`Actions for ${file.filename}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          playSound('tap');
+                          setActiveMenuId(isMenuOpen ? null : `file-${file.id}`);
                         }}
                       >
-                        <i className="fas fa-edit" aria-hidden="true" /> Rename
+                        <i className="fas fa-ellipsis-v" aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setMovingItem({ id: folder.id, name: folder.name, type: 'folder' });
-                          setDestinationFolderId(null);
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-arrows-alt" aria-hidden="true" /> Move
-                      </button>
-                      <button
-                        type="button"
-                        className="dropdown-item danger"
-                        onClick={async () => {
-                          if (confirm(`Delete folder "${folder.name}"?`)) {
-                            await deleteFolderMut.mutateAsync(folder.id);
-                          }
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-trash-alt" aria-hidden="true" /> Delete
-                      </button>
+                      {renderFileMenu(file, isMenuOpen)}
                     </div>
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                }
 
-            {/* 2. Files */}
-            {filteredFiles.map((file, index) => {
-              const isSelected = selectedFileIds.includes(file.id);
-              const isMenuOpen = activeMenuId === `file-${file.id}`;
-              const iconClass = api.helpers.getFileIconClass(file.filename, file.file_type);
-
-              if (viewMode === 'list') {
                 return (
                   <div
                     key={`file-${file.id}`}
-                    className={`vault-item fd-fade-up fd-stagger ${isSelected ? 'selected' : ''}`}
-                    style={{ '--fd-delay': `${Math.min((currentSubfolders.length + index) * 0.05, 0.5)}s` } as React.CSSProperties}
-                    onClick={() => setActivePreviewFile(file)}
+                    role="button"
+                    tabIndex={0}
+                    className={`vault-item fd-fade-up fd-stagger ${isSelected ? 'selected' : ''} ${isMenuOpen ? 'dropdown-open' : ''}`}
+                    style={{ '--fd-delay': delay } as React.CSSProperties}
+                    onClick={() => openFilePreview(file)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openFilePreview(file);
+                      }
+                    }}
                   >
-                    <label
-                      className="fd-select-checkbox-container"
-                      style={{ marginLeft: '0.5rem', marginRight: 0 }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <label className="fd-select-checkbox-container" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
                         className="item-select-checkbox"
                         checked={isSelected}
-                        onChange={() => toggleSelectFile(file.id)}
+                        onChange={() => {
+                          playSound(isSelected ? 'toggleOff' : 'toggleOn');
+                          toggleSelectFile(file.id);
+                        }}
                       />
                       <span className="fd-select-checkmark" />
                     </label>
-
-                    <div className="thumbnail-wrapper">
-                      <i className={`item-icon ${iconClass} thumbnail-fallback`} aria-hidden="true" />
-                      {(file.file_type?.toLowerCase().startsWith('image/') ||
-                        /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(file.filename) ||
-                        file.file_type === 'application/pdf' ||
-                        file.filename.toLowerCase().endsWith('.pdf')) && (
-                        <img
-                          className="item-icon item-thumbnail"
-                          src={api.files.getPreviewUrl(file.id, file.preview_token, true)}
-                          alt={file.filename}
-                          loading="lazy"
-                          onLoad={(e) => {
-                            (e.currentTarget as HTMLElement).classList.add('loaded');
-                            const fallback = e.currentTarget.parentElement?.querySelector('.thumbnail-fallback') as HTMLElement | null;
-                            if (fallback) fallback.style.opacity = '0';
-                          }}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLElement).style.display = 'none';
-                            const fallback = e.currentTarget.parentElement?.querySelector('.thumbnail-fallback') as HTMLElement | null;
-                            if (fallback) fallback.style.opacity = '1';
-                          }}
-                        />
-                      )}
-                    </div>
-
-                    <div className="item-details">
-                      <div className="item-name" title={file.filename} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.filename}</span>
-                        <span className="file-format-pill">{api.helpers.getFileFormatLabel(file.filename, file.file_type)}</span>
+                    <div className="item-preview-area">
+                      <div className="thumbnail-wrapper">
+                        <i className={`item-icon ${iconClass} thumbnail-fallback`} aria-hidden="true" />
+                        {canThumb(file) && (
+                          <img
+                            className="item-icon item-thumbnail"
+                            src={api.files.getPreviewUrl(file.id, file.preview_token, true)}
+                            alt=""
+                            loading="lazy"
+                            onLoad={(e) => {
+                              e.currentTarget.classList.add('loaded');
+                              const fallback = e.currentTarget.parentElement?.querySelector('.thumbnail-fallback') as HTMLElement | null;
+                              if (fallback) fallback.style.opacity = '0';
+                            }}
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                              const fallback = e.currentTarget.parentElement?.querySelector('.thumbnail-fallback') as HTMLElement | null;
+                              if (fallback) fallback.style.opacity = '1';
+                            }}
+                          />
+                        )}
                       </div>
-                      <div className="item-meta-size">{api.helpers.formatBytes(file.file_size ?? file.size_bytes ?? 0)}</div>
-                      <div className="item-meta-date">
-                        {api.helpers.formatDate(file.created_at ?? file.upload_date).split(',')[0]}
-                      </div>
-                      <div className="item-meta-uploader">—</div>
                     </div>
-
-                    <button
-                      type="button"
-                      className="item-actions-trigger"
-                      data-action="toggle-dropdown"
-                      aria-label="Actions Menu"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveMenuId(isMenuOpen ? null : `file-${file.id}`);
-                      }}
-                    >
-                      <i className="fas fa-ellipsis-v" aria-hidden="true" />
-                    </button>
-
-                    <div className={`dropdown-menu ${isMenuOpen ? 'show' : ''}`} onClick={(e) => e.stopPropagation()}>
-                      <a
-                        href={api.files.getDownloadUrl(file.id, file.preview_token)}
-                        download={api.helpers.ensureFilenameWithExtension(file.filename, file.file_type)}
-                        className="dropdown-item"
-                        style={{ textDecoration: 'none' }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <i className="fas fa-download" aria-hidden="true" /> Download
-                      </a>
+                    <div className="item-footer">
+                      <div className="item-details">
+                        <div className="item-name" title={file.filename} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.filename}</span>
+                          <span className="file-format-pill">{api.helpers.getFileFormatLabel(file.filename, file.file_type)}</span>
+                        </div>
+                        <div className="item-meta">{api.helpers.formatBytes(file.file_size ?? file.size_bytes ?? 0)}</div>
+                      </div>
                       <button
                         type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setActiveShareFile(file);
-                          setActiveMenuId(null);
+                        className="item-actions-trigger"
+                        data-action="toggle-dropdown"
+                        aria-label={`Actions for ${file.filename}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          playSound('tap');
+                          setActiveMenuId(isMenuOpen ? null : `file-${file.id}`);
                         }}
                       >
-                        <i className="fas fa-share-alt" aria-hidden="true" /> Share
+                        <i className="fas fa-ellipsis-v" aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setRenamingItem({ id: file.id, name: file.filename, type: 'file' });
-                          setRenameValue(file.filename);
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-edit" aria-hidden="true" /> Rename
-                      </button>
-                      <button
-                        type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setMovingItem({ id: file.id, name: file.filename, type: 'file' });
-                          setDestinationFolderId(currentFolderId);
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-arrows-alt" aria-hidden="true" /> Move
-                      </button>
-                      <button
-                        type="button"
-                        className="dropdown-item danger"
-                        onClick={async () => {
-                          if (confirm(`Move "${file.filename}" to trash?`)) {
-                            await deleteFileMut.mutateAsync(file.id);
-                          }
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-trash-alt" aria-hidden="true" /> Trash
-                      </button>
+                      {renderFileMenu(file, isMenuOpen)}
                     </div>
                   </div>
                 );
-              }
-
-              {/* Grid View for Files */}
-              return (
-                <div
-                  key={`file-${file.id}`}
-                  className={`vault-item fd-fade-up fd-stagger ${isSelected ? 'selected' : ''}`}
-                  style={{ '--fd-delay': `${Math.min((currentSubfolders.length + index) * 0.05, 0.5)}s` } as React.CSSProperties}
-                  onClick={() => setActivePreviewFile(file)}
-                >
-                  <label
-                    className="fd-select-checkbox-container"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <input
-                      type="checkbox"
-                      className="item-select-checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleSelectFile(file.id)}
-                    />
-                    <span className="fd-select-checkmark" />
-                  </label>
-
-                  <div className="item-preview-area">
-                    <div className="thumbnail-wrapper">
-                      <i className={`item-icon ${iconClass} thumbnail-fallback`} aria-hidden="true" />
-                      {(file.file_type?.toLowerCase().startsWith('image/') ||
-                        /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(file.filename) ||
-                        file.file_type === 'application/pdf' ||
-                        file.filename.toLowerCase().endsWith('.pdf')) && (
-                        <img
-                          className="item-icon item-thumbnail"
-                          src={api.files.getPreviewUrl(file.id, file.preview_token, true)}
-                          alt={file.filename}
-                          loading="lazy"
-                          onLoad={(e) => {
-                            (e.currentTarget as HTMLElement).classList.add('loaded');
-                            const fallback = e.currentTarget.parentElement?.querySelector('.thumbnail-fallback') as HTMLElement | null;
-                            if (fallback) fallback.style.opacity = '0';
-                          }}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLElement).style.display = 'none';
-                            const fallback = e.currentTarget.parentElement?.querySelector('.thumbnail-fallback') as HTMLElement | null;
-                            if (fallback) fallback.style.opacity = '1';
-                          }}
-                        />
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="item-footer">
-                    <div className="item-details">
-                      <div className="item-name" title={file.filename} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.filename}</span>
-                        <span className="file-format-pill">{api.helpers.getFileFormatLabel(file.filename, file.file_type)}</span>
-                      </div>
-                      <div className="item-meta">{api.helpers.formatBytes(file.file_size ?? file.size_bytes ?? 0)}</div>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="item-actions-trigger"
-                      data-action="toggle-dropdown"
-                      aria-label="Actions Menu"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveMenuId(isMenuOpen ? null : `file-${file.id}`);
-                      }}
-                    >
-                      <i className="fas fa-ellipsis-v" aria-hidden="true" />
-                    </button>
-
-                    <div className={`dropdown-menu ${isMenuOpen ? 'show' : ''}`} onClick={(e) => e.stopPropagation()}>
-                      <a
-                        href={api.files.getDownloadUrl(file.id, file.preview_token)}
-                        download={api.helpers.ensureFilenameWithExtension(file.filename, file.file_type)}
-                        className="dropdown-item"
-                        style={{ textDecoration: 'none' }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <i className="fas fa-download" aria-hidden="true" /> Download
-                      </a>
-                      <button
-                        type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setActiveShareFile(file);
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-share-alt" aria-hidden="true" /> Share
-                      </button>
-                      <button
-                        type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setRenamingItem({ id: file.id, name: file.filename, type: 'file' });
-                          setRenameValue(file.filename);
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-edit" aria-hidden="true" /> Rename
-                      </button>
-                      <button
-                        type="button"
-                        className="dropdown-item"
-                        onClick={() => {
-                          setMovingItem({ id: file.id, name: file.filename, type: 'file' });
-                          setDestinationFolderId(currentFolderId);
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-arrows-alt" aria-hidden="true" /> Move
-                      </button>
-                      <button
-                        type="button"
-                        className="dropdown-item danger"
-                        onClick={async () => {
-                          if (confirm(`Move "${file.filename}" to trash?`)) {
-                            await deleteFileMut.mutateAsync(file.id);
-                          }
-                          setActiveMenuId(null);
-                        }}
-                      >
-                        <i className="fas fa-trash-alt" aria-hidden="true" /> Trash
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+              })}
             </>
           )}
         </div>
@@ -969,10 +1031,10 @@ export function VaultPage() {
         {totalSelectedCount > 0 && (
           <motion.div
             id="bulk-actions-bar"
-            className="bulk-actions-bar show"
-            initial={{ opacity: 0, y: 30, x: '-50%' }}
+            className="bulk-actions-bar"
+            initial={{ opacity: 0, y: 24, x: '-50%' }}
             animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: 30, x: '-50%' }}
+            exit={{ opacity: 0, y: 24, x: '-50%' }}
             transition={springs.gentle}
           >
             <div className="bulk-selected-count">
@@ -981,7 +1043,15 @@ export function VaultPage() {
               </span>
             </div>
             <div className="bulk-action-buttons">
-              <button type="button" className="btn btn-secondary" id="bulk-clear-btn" onClick={handleClearSelection}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                id="bulk-clear-btn"
+                onClick={() => {
+                  playSound('tap');
+                  handleClearSelection();
+                }}
+              >
                 <i className="fas fa-times" aria-hidden="true" /> Cancel
               </button>
               <button
@@ -989,6 +1059,7 @@ export function VaultPage() {
                 className="btn btn-secondary"
                 id="bulk-move-btn"
                 onClick={() => {
+                  playSound('modalOpen');
                   setBulkDestinationFolderId(null);
                   setIsBulkMoveOpen(true);
                 }}
@@ -999,86 +1070,92 @@ export function VaultPage() {
                 type="button"
                 className="btn btn-danger"
                 id="bulk-delete-btn"
-                style={{ backgroundColor: 'var(--warning-red)', color: 'white', borderColor: 'var(--warning-red)' }}
                 onClick={handleBulkDelete}
               >
-                <i className="fas fa-trash-alt" aria-hidden="true" /> Delete
+                <i className="fas fa-trash-alt" aria-hidden="true" /> Trash
               </button>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Mobile Floating Action Button (FAB) Menu */}
+      {/* Mobile Floating Action Button */}
       <div className="mobile-fab-container">
         <button
           type="button"
           className={`fab-btn ${mobileFabOpen ? 'active' : ''}`}
           id="mobile-fab"
           aria-label="Add new item"
-          onClick={() => setMobileFabOpen(!mobileFabOpen)}
-          style={{
-            transform: mobileFabOpen ? 'rotate(45deg)' : 'rotate(0deg)',
-            transition: 'transform var(--motion-duration-fast) var(--motion-ease-out)',
+          aria-expanded={mobileFabOpen}
+          onClick={() => {
+            playSound(mobileFabOpen ? 'toggleOff' : 'toggleOn');
+            setMobileFabOpen(!mobileFabOpen);
           }}
+          style={{ transform: mobileFabOpen ? 'rotate(45deg)' : 'rotate(0deg)' }}
         >
           <i className="fas fa-plus" aria-hidden="true" />
         </button>
         <AnimatePresence>
           {mobileFabOpen && (
             <motion.div
-              className="fab-menu open"
+              className="fab-menu"
               id="fab-menu"
-              initial={{ opacity: 0, scale: 0.9, y: 10 }}
+              initial={{ opacity: 0, scale: 0.92, y: 8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 10 }}
+              exit={{ opacity: 0, scale: 0.92, y: 8 }}
               transition={springs.snappy}
             >
               <button
                 type="button"
                 className="fab-menu-item"
                 id="fab-upload-file"
-                title="Upload File"
                 onClick={() => {
+                  playSound('tap');
                   fileInputRef.current?.click();
                   setMobileFabOpen(false);
                 }}
               >
-                <i className="fas fa-cloud-upload-alt" aria-hidden="true" />
                 <span>Upload File</span>
+                <i className="fas fa-cloud-upload-alt" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 className="fab-menu-item"
                 id="fab-new-folder"
-                title="New Folder"
                 onClick={() => {
+                  playSound('modalOpen');
                   setIsNewFolderOpen(true);
                   setMobileFabOpen(false);
                 }}
               >
-                <i className="fas fa-folder-plus" aria-hidden="true" />
                 <span>New Folder</span>
+                <i className="fas fa-folder-plus" aria-hidden="true" />
               </button>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
 
-      {/* Create Folder Dialog */}
+      {/* Create Folder Modal */}
       <AnimatePresence>
         {isNewFolderOpen && (
           <motion.div
             id="modal-create-folder"
-            className="modal-overlay show"
+            className="modal-overlay"
             variants={modalBackdropVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            onClick={() => setIsNewFolderOpen(false)}
+            onClick={() => {
+              playSound('modalClose');
+              setIsNewFolderOpen(false);
+            }}
           >
             <motion.div
               className="famdoc-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="create-folder-title"
               variants={modalDialogVariants}
               initial="initial"
               animate="animate"
@@ -1086,12 +1163,15 @@ export function VaultPage() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="modal-header">
-                <h3 className="modal-title">Create Folder</h3>
+                <h3 id="create-folder-title" className="modal-title">Create Folder</h3>
                 <button
                   type="button"
                   className="modal-close"
                   aria-label="Close modal"
-                  onClick={() => setIsNewFolderOpen(false)}
+                  onClick={() => {
+                    playSound('modalClose');
+                    setIsNewFolderOpen(false);
+                  }}
                 >
                   <i className="fas fa-times" aria-hidden="true" />
                 </button>
@@ -1099,9 +1179,7 @@ export function VaultPage() {
               <form id="form-create-folder" onSubmit={handleCreateFolder}>
                 <div className="modal-body">
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label htmlFor="new-folder-name" className="form-label">
-                      Folder Name
-                    </label>
+                    <label htmlFor="new-folder-name" className="form-label">Folder Name</label>
                     <input
                       type="text"
                       id="new-folder-name"
@@ -1110,6 +1188,7 @@ export function VaultPage() {
                       value={newFolderName}
                       onChange={(e) => setNewFolderName(e.target.value)}
                       required
+                      autoFocus
                       maxLength={50}
                     />
                   </div>
@@ -1117,14 +1196,15 @@ export function VaultPage() {
                 <div className="modal-footer">
                   <button
                     type="button"
-                    className="btn btn-secondary modal-close-btn"
-                    onClick={() => setIsNewFolderOpen(false)}
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      playSound('modalClose');
+                      setIsNewFolderOpen(false);
+                    }}
                   >
                     Cancel
                   </button>
-                  <button type="submit" className="btn btn-primary">
-                    Create
-                  </button>
+                  <button type="submit" className="btn btn-primary">Create Folder</button>
                 </div>
               </form>
             </motion.div>
@@ -1132,20 +1212,26 @@ export function VaultPage() {
         )}
       </AnimatePresence>
 
-      {/* Rename Item Dialog */}
+      {/* Rename Modal */}
       <AnimatePresence>
         {renamingItem && (
           <motion.div
             id="modal-rename"
-            className="modal-overlay show"
+            className="modal-overlay"
             variants={modalBackdropVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            onClick={() => setRenamingItem(null)}
+            onClick={() => {
+              playSound('modalClose');
+              setRenamingItem(null);
+            }}
           >
             <motion.div
               className="famdoc-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="rename-modal-title"
               variants={modalDialogVariants}
               initial="initial"
               animate="animate"
@@ -1153,12 +1239,17 @@ export function VaultPage() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="modal-header">
-                <h3 className="modal-title">Rename {renamingItem.type === 'folder' ? 'Folder' : 'File'}</h3>
+                <h3 id="rename-modal-title" className="modal-title">
+                  Rename {renamingItem.type === 'folder' ? 'Folder' : 'File'}
+                </h3>
                 <button
                   type="button"
                   className="modal-close"
                   aria-label="Close modal"
-                  onClick={() => setRenamingItem(null)}
+                  onClick={() => {
+                    playSound('modalClose');
+                    setRenamingItem(null);
+                  }}
                 >
                   <i className="fas fa-times" aria-hidden="true" />
                 </button>
@@ -1166,9 +1257,7 @@ export function VaultPage() {
               <form id="form-rename" onSubmit={handleRename}>
                 <div className="modal-body">
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label htmlFor="rename-input" className="form-label">
-                      New Name
-                    </label>
+                    <label htmlFor="rename-input" className="form-label">New Name</label>
                     <input
                       type="text"
                       id="rename-input"
@@ -1176,6 +1265,7 @@ export function VaultPage() {
                       value={renameValue}
                       onChange={(e) => setRenameValue(e.target.value)}
                       required
+                      autoFocus
                       maxLength={100}
                     />
                   </div>
@@ -1183,14 +1273,15 @@ export function VaultPage() {
                 <div className="modal-footer">
                   <button
                     type="button"
-                    className="btn btn-secondary modal-close-btn"
-                    onClick={() => setRenamingItem(null)}
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      playSound('modalClose');
+                      setRenamingItem(null);
+                    }}
                   >
                     Cancel
                   </button>
-                  <button type="submit" className="btn btn-primary">
-                    Rename
-                  </button>
+                  <button type="submit" className="btn btn-primary">Save Name</button>
                 </div>
               </form>
             </motion.div>
@@ -1198,20 +1289,26 @@ export function VaultPage() {
         )}
       </AnimatePresence>
 
-      {/* Move Item Dialog Modal */}
+      {/* Move Modal */}
       <AnimatePresence>
         {movingItem && (
           <motion.div
             id="modal-move"
-            className="modal-overlay show"
+            className="modal-overlay"
             variants={modalBackdropVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            onClick={() => setMovingItem(null)}
+            onClick={() => {
+              playSound('modalClose');
+              setMovingItem(null);
+            }}
           >
             <motion.div
               className="famdoc-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="move-modal-title"
               variants={modalDialogVariants}
               initial="initial"
               animate="animate"
@@ -1220,38 +1317,39 @@ export function VaultPage() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="modal-header">
-                <h3 className="modal-title">Move {movingItem.type === 'folder' ? 'Folder' : 'File'}</h3>
+                <h3 id="move-modal-title" className="modal-title">
+                  Move {movingItem.type === 'folder' ? 'Folder' : 'File'}
+                </h3>
                 <button
                   type="button"
                   className="modal-close"
                   aria-label="Close modal"
-                  onClick={() => setMovingItem(null)}
+                  onClick={() => {
+                    playSound('modalClose');
+                    setMovingItem(null);
+                  }}
                 >
                   <i className="fas fa-times" aria-hidden="true" />
                 </button>
               </div>
               <form onSubmit={handleMoveSubmit}>
-                <div className="modal-body" style={{ padding: '1.25rem' }}>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
-                    Select destination directory for <strong>{movingItem.name}</strong>:
+                <div className="modal-body">
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
+                    Choose a destination for <strong style={{ color: 'var(--text-ink)' }}>{movingItem.name}</strong>:
                   </p>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label htmlFor="move-destination-select" className="form-label">
-                      Target Folder
-                    </label>
+                    <label htmlFor="move-destination-select" className="form-label">Target Folder</label>
                     <select
                       id="move-destination-select"
                       className="form-control"
                       value={destinationFolderId === null ? '' : String(destinationFolderId)}
                       onChange={(e) => setDestinationFolderId(e.target.value ? Number(e.target.value) : null)}
                     >
-                      <option value="">📁 Root Vault (Home)</option>
+                      <option value="">Root Vault (Home)</option>
                       {allFolders
                         .filter((f) => movingItem.type !== 'folder' || f.id !== movingItem.id)
                         .map((f) => (
-                          <option key={f.id} value={f.id}>
-                            📁 {f.name}
-                          </option>
+                          <option key={f.id} value={f.id}>{f.name}</option>
                         ))}
                     </select>
                   </div>
@@ -1259,14 +1357,15 @@ export function VaultPage() {
                 <div className="modal-footer">
                   <button
                     type="button"
-                    className="btn btn-secondary modal-close-btn"
-                    onClick={() => setMovingItem(null)}
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      playSound('modalClose');
+                      setMovingItem(null);
+                    }}
                   >
                     Cancel
                   </button>
-                  <button type="submit" className="btn btn-primary">
-                    Move Here
-                  </button>
+                  <button type="submit" className="btn btn-primary">Move Here</button>
                 </div>
               </form>
             </motion.div>
@@ -1274,20 +1373,26 @@ export function VaultPage() {
         )}
       </AnimatePresence>
 
-      {/* Bulk Move Dialog Modal */}
+      {/* Bulk Move Modal */}
       <AnimatePresence>
         {isBulkMoveOpen && (
           <motion.div
             id="modal-bulk-move"
-            className="modal-overlay show"
+            className="modal-overlay"
             variants={modalBackdropVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            onClick={() => setIsBulkMoveOpen(false)}
+            onClick={() => {
+              playSound('modalClose');
+              setIsBulkMoveOpen(false);
+            }}
           >
             <motion.div
               className="famdoc-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="bulk-move-title"
               variants={modalDialogVariants}
               initial="initial"
               animate="animate"
@@ -1296,38 +1401,37 @@ export function VaultPage() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="modal-header">
-                <h3 className="modal-title">Move Selected Items</h3>
+                <h3 id="bulk-move-title" className="modal-title">Move Selected Items</h3>
                 <button
                   type="button"
                   className="modal-close"
                   aria-label="Close modal"
-                  onClick={() => setIsBulkMoveOpen(false)}
+                  onClick={() => {
+                    playSound('modalClose');
+                    setIsBulkMoveOpen(false);
+                  }}
                 >
                   <i className="fas fa-times" aria-hidden="true" />
                 </button>
               </div>
               <form onSubmit={handleBulkMoveSubmit}>
-                <div className="modal-body" style={{ padding: '1.25rem' }}>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
-                    Move <strong>{totalSelectedCount}</strong> selected items to:
+                <div className="modal-body">
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-ink-muted)', marginBottom: '1rem' }}>
+                    Move <strong style={{ color: 'var(--text-ink)' }}>{totalSelectedCount}</strong> selected items to:
                   </p>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label htmlFor="bulk-move-destination-select" className="form-label">
-                      Target Folder
-                    </label>
+                    <label htmlFor="bulk-move-destination-select" className="form-label">Target Folder</label>
                     <select
                       id="bulk-move-destination-select"
                       className="form-control"
                       value={bulkDestinationFolderId === null ? '' : String(bulkDestinationFolderId)}
                       onChange={(e) => setBulkDestinationFolderId(e.target.value ? Number(e.target.value) : null)}
                     >
-                      <option value="">📁 Root Vault (Home)</option>
+                      <option value="">Root Vault (Home)</option>
                       {allFolders
                         .filter((f) => !selectedFolderIds.includes(f.id))
                         .map((f) => (
-                          <option key={f.id} value={f.id}>
-                            📁 {f.name}
-                          </option>
+                          <option key={f.id} value={f.id}>{f.name}</option>
                         ))}
                     </select>
                   </div>
@@ -1335,14 +1439,15 @@ export function VaultPage() {
                 <div className="modal-footer">
                   <button
                     type="button"
-                    className="btn btn-secondary modal-close-btn"
-                    onClick={() => setIsBulkMoveOpen(false)}
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      playSound('modalClose');
+                      setIsBulkMoveOpen(false);
+                    }}
                   >
                     Cancel
                   </button>
-                  <button type="submit" className="btn btn-primary">
-                    Move All
-                  </button>
+                  <button type="submit" className="btn btn-primary">Move All</button>
                 </div>
               </form>
             </motion.div>
@@ -1350,55 +1455,65 @@ export function VaultPage() {
         )}
       </AnimatePresence>
 
-      {/* Share Link Dialog */}
+      {/* Share Link Modal */}
       <AnimatePresence>
         {activeShareFile && (
           <motion.div
             id="modal-share"
-            className="modal-overlay show"
+            className="modal-overlay"
             variants={modalBackdropVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            onClick={() => setActiveShareFile(null)}
+            onClick={() => {
+              playSound('modalClose');
+              setActiveShareFile(null);
+            }}
           >
             <motion.div
               className="famdoc-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="share-modal-title"
               variants={modalDialogVariants}
               initial="initial"
               animate="animate"
               exit="exit"
-              style={{ maxWidth: '550px' }}
+              style={{ maxWidth: '520px' }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="modal-header">
-                <h3 className="modal-title">Share Vault Item</h3>
+                <h3 id="share-modal-title" className="modal-title">Share Vault Item</h3>
                 <button
                   type="button"
                   className="modal-close"
                   aria-label="Close modal"
-                  onClick={() => setActiveShareFile(null)}
+                  onClick={() => {
+                    playSound('modalClose');
+                    setActiveShareFile(null);
+                  }}
                 >
                   <i className="fas fa-times" aria-hidden="true" />
                 </button>
               </div>
               <div className="modal-body">
-                <h4 id="share-filename" style={{ fontFamily: 'var(--font-serif)', marginBottom: '1.25rem' }}>
+                <h4 id="share-filename" style={{ fontFamily: 'var(--font-display)', fontSize: '1.02rem', marginBottom: '1rem', wordBreak: 'break-word' }}>
                   {activeShareFile.filename}
                 </h4>
-                <p style={{ fontSize: '0.85rem', color: 'var(--text-ink-muted)' }}>
-                  Direct Link:
+                <p style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-ink-muted)', marginBottom: '0.4rem' }}>
+                  Direct Download Link
                 </p>
                 <div
                   style={{
-                    padding: '0.75rem 1rem',
+                    padding: '0.7rem 0.9rem',
                     borderRadius: 'var(--radius-md)',
                     background: 'var(--surface-paper-tint)',
                     border: '1px solid var(--border-paper)',
                     fontFamily: 'var(--font-mono)',
-                    fontSize: '0.8rem',
+                    fontSize: '0.78rem',
                     wordBreak: 'break-all',
                     marginBottom: '1rem',
+                    userSelect: 'all',
                   }}
                 >
                   {api.files.getDownloadUrl(activeShareFile.id, activeShareFile.preview_token)}
@@ -1409,17 +1524,20 @@ export function VaultPage() {
                   style={{ width: '100%' }}
                   onClick={() => {
                     navigator.clipboard.writeText(api.files.getDownloadUrl(activeShareFile.id, activeShareFile.preview_token));
-                    alert('Download link copied to clipboard!');
+                    toast.success('Download link copied to clipboard.', { sound: 'copy' });
                   }}
                 >
-                  <i className="fas fa-copy" aria-hidden="true" /> Copy Download URL
+                  <i className="fas fa-copy" aria-hidden="true" /> Copy Download Link
                 </button>
               </div>
               <div className="modal-footer">
                 <button
                   type="button"
-                  className="btn btn-secondary modal-close-btn"
-                  onClick={() => setActiveShareFile(null)}
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    playSound('modalClose');
+                    setActiveShareFile(null);
+                  }}
                 >
                   Close
                 </button>
@@ -1429,20 +1547,26 @@ export function VaultPage() {
         )}
       </AnimatePresence>
 
-      {/* Media Preview Modal - Modern Cinema Lightbox */}
+      {/* Cinema Lightbox Preview Modal */}
       <AnimatePresence>
         {activePreviewFile && (
           <motion.div
             id="modal-preview"
-            className="modal-overlay show"
+            className="modal-overlay"
             variants={modalBackdropVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            onClick={() => setActivePreviewFile(null)}
+            onClick={() => {
+              playSound('modalClose');
+              setActivePreviewFile(null);
+            }}
           >
             <motion.div
               className="famdoc-modal preview-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="preview-title"
               variants={modalDialogVariants}
               initial="initial"
               animate="animate"
@@ -1453,7 +1577,7 @@ export function VaultPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', overflow: 'hidden', minWidth: 0, flex: 1, marginRight: '1rem' }}>
                   <i
                     className={`item-icon ${api.helpers.getFileIconClass(activePreviewFile.filename, activePreviewFile.file_type)}`}
-                    style={{ fontSize: '1.25rem', flexShrink: 0 }}
+                    style={{ fontSize: '1.2rem', flexShrink: 0 }}
                     aria-hidden="true"
                   />
                   <div style={{ overflow: 'hidden', minWidth: 0 }}>
@@ -1461,7 +1585,7 @@ export function VaultPage() {
                       <h3
                         className="modal-title"
                         id="preview-title"
-                        style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', margin: 0, fontSize: '0.98rem' }}
+                        style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', margin: 0, fontSize: '0.96rem' }}
                         title={activePreviewFile.filename}
                       >
                         {activePreviewFile.filename}
@@ -1470,20 +1594,20 @@ export function VaultPage() {
                         {api.helpers.getFileFormatLabel(activePreviewFile.filename, activePreviewFile.file_type)}
                       </span>
                     </div>
-                    <div style={{ fontSize: '0.73rem', color: '#94A3B8', marginTop: '0.15rem' }}>
+                    <div style={{ fontSize: '0.74rem', color: '#94A3B8', marginTop: '0.14rem', fontVariantNumeric: 'tabular-nums' }}>
                       {api.helpers.formatBytes(activePreviewFile.file_size ?? activePreviewFile.size_bytes ?? 0)} &bull; {api.helpers.formatDate(activePreviewFile.created_at ?? activePreviewFile.upload_date)}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexShrink: 0 }}>
+                <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexShrink: 0 }}>
                   <a
                     href={api.files.getPreviewUrl(activePreviewFile.id, activePreviewFile.preview_token)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-secondary btn-sm"
                     title="Open in new tab"
-                    style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem', textDecoration: 'none' }}
+                    onClick={() => playSound('tap')}
                   >
                     <i className="fas fa-external-link-alt" aria-hidden="true" />
                     <span className="hide-on-mobile">Open</span>
@@ -1493,7 +1617,7 @@ export function VaultPage() {
                     download={api.helpers.ensureFilenameWithExtension(activePreviewFile.filename, activePreviewFile.file_type)}
                     id="preview-download-btn"
                     className="btn btn-primary btn-sm"
-                    style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', textDecoration: 'none' }}
+                    onClick={() => playSound('tap')}
                   >
                     <i className="fas fa-download" aria-hidden="true" />
                     <span>Download</span>
@@ -1501,8 +1625,11 @@ export function VaultPage() {
                   <button
                     type="button"
                     className="modal-close"
-                    aria-label="Close modal"
-                    onClick={() => setActivePreviewFile(null)}
+                    aria-label="Close preview"
+                    onClick={() => {
+                      playSound('modalClose');
+                      setActivePreviewFile(null);
+                    }}
                   >
                     <i className="fas fa-times" aria-hidden="true" />
                   </button>
@@ -1510,7 +1637,6 @@ export function VaultPage() {
               </div>
 
               <div className="preview-body" id="preview-content-area">
-                {/* Prev / Next Navigation Arrows */}
                 {hasPrevFile && (
                   <button
                     type="button"
@@ -1560,21 +1686,26 @@ export function VaultPage() {
                         className="preview-image"
                         style={{
                           transform: `scale(${previewZoom})`,
-                          transformOrigin: 'center center',
                           cursor: previewZoom === 1 ? 'zoom-in' : 'zoom-out',
                         }}
-                        onClick={() => setPreviewZoom((z) => (z === 1 ? 1.75 : 1))}
+                        onClick={() => {
+                          playSound('tap');
+                          setPreviewZoom((z) => (z === 1 ? 1.75 : 1));
+                        }}
                       />
                     </div>
 
-                    {/* Zoom Controls Toolbar */}
                     <div className="preview-toolbar" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         className="preview-toolbar-btn"
+                        aria-label="Zoom out"
                         title="Zoom Out (-)"
                         disabled={previewZoom <= 0.5}
-                        onClick={() => setPreviewZoom((z) => Math.max(0.5, z - 0.25))}
+                        onClick={() => {
+                          playSound('tap');
+                          setPreviewZoom((z) => Math.max(0.5, z - 0.25));
+                        }}
                       >
                         <i className="fas fa-minus" aria-hidden="true" />
                       </button>
@@ -1582,17 +1713,25 @@ export function VaultPage() {
                       <button
                         type="button"
                         className="preview-toolbar-btn"
+                        aria-label="Zoom in"
                         title="Zoom In (+)"
                         disabled={previewZoom >= 3}
-                        onClick={() => setPreviewZoom((z) => Math.min(3, z + 0.25))}
+                        onClick={() => {
+                          playSound('tap');
+                          setPreviewZoom((z) => Math.min(3, z + 0.25));
+                        }}
                       >
                         <i className="fas fa-plus" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         className="preview-toolbar-btn"
+                        aria-label="Reset zoom"
                         title="Reset Zoom (0)"
-                        onClick={() => setPreviewZoom(1)}
+                        onClick={() => {
+                          playSound('tap');
+                          setPreviewZoom(1);
+                        }}
                       >
                         <i className="fas fa-redo-alt" aria-hidden="true" />
                       </button>
@@ -1614,26 +1753,26 @@ export function VaultPage() {
                     className="preview-frame"
                   />
                 ) : (
-                  <div style={{ padding: '3rem', textAlign: 'center', color: '#F8FAFC' }}>
+                  <div style={{ padding: '3rem', textAlign: 'center', color: '#F1F5F9' }}>
                     <i
                       className={`item-icon ${api.helpers.getFileIconClass(
                         activePreviewFile.filename,
                         activePreviewFile.file_type
                       )}`}
-                      style={{ fontSize: '3.5rem', marginBottom: '1rem', display: 'inline-block' }}
+                      style={{ fontSize: '3.25rem', marginBottom: '1rem', display: 'inline-block' }}
                       aria-hidden="true"
                     />
-                    <h4 style={{ fontFamily: 'var(--font-serif)', marginBottom: '0.5rem', color: '#FFFFFF' }}>
-                      Preview not supported for this file type
+                    <h4 style={{ fontFamily: 'var(--font-display)', marginBottom: '0.45rem', color: '#FFFFFF' }}>
+                      Preview unavailable for this format
                     </h4>
-                    <p style={{ color: '#94A3B8', fontSize: '0.85rem', marginBottom: '1.5rem' }}>
+                    <p style={{ color: '#94A3B8', fontSize: '0.86rem', marginBottom: '1.5rem' }}>
                       {activePreviewFile.filename} ({api.helpers.formatBytes(activePreviewFile.file_size ?? activePreviewFile.size_bytes ?? 0)})
                     </p>
                     <a
                       href={api.files.getDownloadUrl(activePreviewFile.id, activePreviewFile.preview_token)}
                       download={api.helpers.ensureFilenameWithExtension(activePreviewFile.filename, activePreviewFile.file_type)}
                       className="btn btn-primary"
-                      style={{ textDecoration: 'none' }}
+                      onClick={() => playSound('tap')}
                     >
                       <i className="fas fa-download" aria-hidden="true" /> Download File
                     </a>

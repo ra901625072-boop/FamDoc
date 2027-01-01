@@ -1,16 +1,38 @@
 /* ==========================================================================
-   FamDoc Design System - Family View Layouts
+   FamDoc Design System — Family Group & Roster Layouts
    ========================================================================== */
 
-/* Tabular Roster Design */
+.family-invite-hero {
+  background: linear-gradient(135deg, var(--color-primary-container) 0%, var(--surface-card) 100%);
+  border: 1px solid var(--card-glow-border);
+  box-shadow: var(--shadow-sm), var(--card-inner-highlight);
+}
+
+.family-invite-code-box {
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-ink);
+  background-color: var(--surface-card);
+  padding: 0.52rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-paper-dark);
+  box-shadow: var(--shadow-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.family-invite-code-box.is-expired {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
 .famdoc-table-wrapper {
   overflow-x: auto;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-paper);
   background-color: var(--surface-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-xs);
 }
 
 .famdoc-table {
@@ -19,17 +41,19 @@
   text-align: left;
 }
 
-.famdoc-table th, .famdoc-table td {
-  padding: 1.1rem 1.4rem;
-  border-bottom: 1px solid var(--border-paper);
+.famdoc-table th,
+.famdoc-table td {
+  padding: 0.95rem 1.2rem;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.87rem;
 }
 
 .famdoc-table th {
   background-color: var(--surface-paper-tint);
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
-  letter-spacing: 0.75px;
+  letter-spacing: 0.06em;
   color: var(--text-ink-muted);
 }
 
@@ -38,20 +62,19 @@
 }
 
 .famdoc-table tbody tr {
-  transition: var(--transition-smooth);
+  transition: background-color var(--motion-duration-fast) ease;
 }
 
 .famdoc-table tbody tr:hover {
-  background-color: var(--surface-paper-hover);
+  background-color: var(--surface-paper-tint);
 }
 
 @media (max-width: 768px) {
-  /* Family roster table card transformation */
-  .famdoc-table, 
-  .famdoc-table thead, 
-  .famdoc-table tbody, 
-  .famdoc-table th, 
-  .famdoc-table td, 
+  .famdoc-table,
+  .famdoc-table thead,
+  .famdoc-table tbody,
+  .famdoc-table th,
+  .famdoc-table td,
   .famdoc-table tr {
     display: block !important;
   }
@@ -63,19 +86,20 @@
   .famdoc-table tbody tr {
     border: 1px solid var(--border-paper) !important;
     border-radius: var(--radius-md) !important;
-    padding: 1rem !important;
-    margin-bottom: 1rem !important;
+    padding: 0.85rem 1rem !important;
+    margin-bottom: 0.85rem !important;
     background-color: var(--surface-card) !important;
-    box-shadow: var(--shadow-sm) !important;
+    box-shadow: var(--shadow-xs) !important;
   }
 
   .famdoc-table td {
     border-bottom: 1px dashed var(--border-paper) !important;
-    padding: 0.65rem 0.25rem !important;
+    padding: 0.55rem 0.15rem !important;
     display: flex !important;
     justify-content: space-between !important;
     align-items: center !important;
     text-align: right !important;
+    gap: 0.75rem;
   }
 
   .famdoc-table td:last-child {
@@ -86,7 +110,7 @@
     content: attr(data-label) !important;
     font-weight: 700 !important;
     text-transform: uppercase !important;
-    font-size: 0.75rem !important;
+    font-size: 0.72rem !important;
     color: var(--text-ink-muted) !important;
     text-align: left !important;
     flex-shrink: 0;

@@ -4,8 +4,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { api } from '../api/client';
 import type { PublicShareInfo } from '../api/types';
 import { ThemeToggle } from '../components/common/ThemeToggle';
-import { Download, Lock, AlertTriangle, FileText, Clock } from 'lucide-react';
-import { scaleInVariants, fadeInVariants, springs } from '../lib/motion';
+import { SoundToggle } from '../components/common/SoundToggle';
+import { toast } from '../stores/useToastStore';
+import { playSound } from '../lib/sound';
+import { Download, Lock, AlertTriangle, FileText, Clock, Eye, EyeOff } from 'lucide-react';
+import { scaleInVariants, fadeInVariants } from '../lib/motion';
 
 export function SharedPage() {
   const { token } = useParams<{ token: string }>();
@@ -13,6 +16,7 @@ export function SharedPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
@@ -47,137 +51,146 @@ export function SharedPage() {
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
+      toast.success(`Downloading "${info?.file_name || 'file'}".`);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Download failed. Incorrect password?');
+      toast.error(err instanceof Error ? err.message : 'Download failed. Please verify the password.');
     } finally {
       setDownloading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg-linen)]">
+    <div className="guest-wrapper">
+      <div className="guest-theme-toggle" style={{ display: 'flex', gap: '0.45rem' }}>
+        <SoundToggle />
+        <ThemeToggle />
+      </div>
+
       <motion.div
         variants={scaleInVariants}
         initial="initial"
         animate="animate"
-        className="w-full max-w-md bg-[var(--surface-card)] rounded-3xl p-8 border border-[var(--border-paper)] shadow-xl relative shared-layout"
+        className="famdoc-card shared-layout"
       >
-        <div className="absolute top-6 right-6">
-          <ThemeToggle />
-        </div>
-
-        {/* Logo Header */}
-        <div className="text-center mb-6 pb-4 border-b border-[var(--border-paper)]">
-          <Link to="/" className="inline-flex items-center justify-center gap-2 mb-1 no-underline">
-            <img src="/img/logo.svg" alt="FamDoc Logo" className="w-8 h-8" />
-            <span className="brand-text text-xl font-extrabold text-[var(--text-ink)]">
-              Fam<span className="text-blue-600 dark:text-blue-400">Doc</span>
+        {/* Header */}
+        <div className="text-center mb-6 pb-4" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+          <Link to="/" className="inline-flex items-center justify-center gap-2 mb-1 no-underline" onClick={() => playSound('nav')}>
+            <img src="/img/logo.svg" alt="FamDoc Logo" style={{ width: '32px', height: '32px' }} />
+            <span className="brand-wordmark" style={{ fontSize: '1.3rem' }}>
+              Fam<span className="brand-wordmark-accent">Doc</span>
             </span>
           </Link>
-          <p className="text-[10px] uppercase tracking-wider text-[var(--text-ink-muted)]">
+          <p style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.09em', color: 'var(--text-ink-muted)', marginTop: '0.15rem', fontWeight: 600 }}>
             Family Keepsake Vault
           </p>
         </div>
 
         <AnimatePresence mode="wait">
-          {/* Loading State */}
           {loading && (
-            <motion.div
-              key="loading"
-              variants={fadeInVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="py-8 text-center space-y-3"
-            >
-              <div className="w-10 h-10 border-4 border-blue-500/20 border-t-blue-600 rounded-full animate-spin mx-auto" />
-              <p className="text-xs text-[var(--text-ink-muted)]">Retrieving shared document details...</p>
+            <motion.div key="loading" variants={fadeInVariants} initial="initial" animate="animate" exit="exit" className="empty-state" style={{ padding: '2rem 0' }}>
+              <i className="fas fa-spinner fa-spin" style={{ fontSize: '1.6rem', color: 'var(--color-primary)' }} aria-hidden="true" />
+              <p className="empty-state-text">Retrieving shared document details...</p>
             </motion.div>
           )}
 
-          {/* Error State */}
           {!loading && error && (
-            <motion.div
-              key="error"
-              variants={fadeInVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="py-6 text-center space-y-4"
-            >
-              <AlertTriangle className="w-12 h-12 text-red-500 mx-auto" />
-              <div>
-                <h3 className="text-sm font-bold text-[var(--text-ink)]">Shared Link Invalid</h3>
-                <p className="text-xs text-[var(--text-ink-muted)] mt-1">{error}</p>
-              </div>
-              <Link
-                to="/"
-                className="inline-block px-4 py-2 rounded-xl bg-[var(--surface-paper-tint)] text-xs font-semibold text-[var(--text-ink)] no-underline hover:bg-[var(--surface-paper-hover)]"
-              >
+            <motion.div key="error" variants={fadeInVariants} initial="initial" animate="animate" exit="exit" className="empty-state" style={{ padding: '1.5rem 0' }}>
+              <AlertTriangle style={{ width: '2.5rem', height: '2.5rem', color: 'var(--warning-red)' }} aria-hidden="true" />
+              <h3 className="empty-state-title">Shared Link Invalid</h3>
+              <p className="empty-state-text">{error}</p>
+              <Link to="/" className="btn btn-secondary btn-sm" style={{ marginTop: '0.5rem' }}>
                 Go to FamDoc Homepage
               </Link>
             </motion.div>
           )}
 
-          {/* Active Content State */}
           {!loading && !error && info && (
-            <motion.div
-              key="content"
-              variants={fadeInVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="space-y-4"
-            >
-              <div className="flex items-center gap-3 p-4 rounded-2xl bg-[var(--surface-paper-tint)]/60 border border-[var(--border-paper)]">
-                <div className="p-3 rounded-xl bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 shadow-xs">
-                  <FileText className="w-6 h-6" />
+            <motion.div key="content" variants={fadeInVariants} initial="initial" animate="animate" exit="exit" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.85rem',
+                  padding: '1rem',
+                  borderRadius: 'var(--radius-lg)',
+                  background: 'var(--surface-paper-tint)',
+                  border: '1px solid var(--border-paper)',
+                }}
+              >
+                <div className="icon-chip lg" aria-hidden="true">
+                  <FileText className="w-5 h-5" />
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-bold text-[var(--text-ink)] truncate" title={info.file_name}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={info.file_name}>
                     {info.file_name}
                   </div>
-                  <div className="text-[10px] text-[var(--text-ink-muted)] mt-0.5">
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-ink-muted)', marginTop: '0.18rem' }} className="tabular-nums">
                     {api.helpers.formatBytes(info.file_size)}
                   </div>
                 </div>
               </div>
 
               {info.expires_at && (
-                <div className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--text-ink-muted)]">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Link expires on: {api.helpers.formatDate(info.expires_at)}</span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', fontSize: '0.78rem', color: 'var(--text-ink-muted)' }} className="tabular-nums">
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Link expires on {api.helpers.formatDate(info.expires_at)}</span>
                 </div>
               )}
 
               {info.has_password && (
-                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-[var(--text-ink)] space-y-2">
-                  <div className="flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-400">
-                    <Lock className="w-4 h-4" />
+                <div
+                  style={{
+                    padding: '1rem',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--warning-amber-light)',
+                    border: '1px solid var(--warning-amber-border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', fontWeight: 700, color: 'var(--warning-amber)' }}>
+                    <Lock className="w-4 h-4" aria-hidden="true" />
                     <span>Password Protected</span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-ink-muted)]">
-                    Enter the password set by the sender to download this file.
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-ink-muted)', margin: 0 }}>
+                    Enter the password provided by the sender to unlock download.
                   </p>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter access password"
-                    className="w-full px-3 py-2 rounded-xl border border-amber-500/30 bg-[var(--surface-card)] text-xs text-[var(--text-ink)] focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
+                  <div className="password-input-wrapper">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter access password"
+                      aria-label="Share access password"
+                      className="form-control"
+                      style={{ background: 'var(--surface-card)' }}
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle-btn"
+                      aria-label="Toggle password visibility"
+                      onClick={() => {
+                        playSound('tap');
+                        setShowPassword(!showPassword);
+                      }}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
               )}
 
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
-                whileHover={{ y: -2 }}
+                whileHover={{ y: -1 }}
                 disabled={downloading || (info.has_password && !password)}
                 onClick={handleDownload}
-                className="w-full py-3 px-4 rounded-xl bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] text-white text-xs font-semibold shadow-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                className="btn btn-primary"
+                style={{ width: '100%' }}
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4" aria-hidden="true" />
                 <span>{downloading ? 'Preparing download...' : 'Download File'}</span>
               </motion.button>
             </motion.div>

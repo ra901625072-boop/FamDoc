@@ -1,229 +1,323 @@
 /* ==========================================================================
-   FamDoc Design System - Universal Design Tokens (Variables)
-   Unified Royal Blue Identity, Clean Archival Light & Elevated Navy Dark
+   FamDoc Design System — Universal Design Tokens (v2.1 Refined)
+   Unified Royal Blue Identity · Archival Light · Obsidian Slate Vault Dark
+   WCAG 2.2 AA/AAA Contrast · Directional Top-Down Lighting · Tabular Numerals
    ========================================================================== */
 
 :root {
   /* ------------------------------------------------------------------------
-     LIGHT THEME (HERO DEFAULT): Soft, Airy, Apple-Calibrated Minimal Palette
-     Follows 60/30/10 Rule: 60% Warm Neutral Canvas, 30% Surface/Text, 10% Accent
+     1. BRAND ROYAL BLUE SCALE (60/30/10 Rule — Calm, Trustworthy, Dignified)
      ------------------------------------------------------------------------ */
-  --color-primary: #2563EB;          /* Apple Refined Royal Blue (AAA Contrast) */
-  --color-primary-hover: #1D4ED8;    /* Blue 700 */
-  --color-primary-light: #3B82F6;    /* Blue 500 */
-  --color-primary-dark: #1E40AF;     /* Blue 800 */
-  --color-secondary: #4B5563;        /* Gray 600 */
-  --color-primary-container: #EFF6FF;/* 8-12% Opacity Soft Blue Tint */
-  --color-on-primary-container: #1D4ED8; /* High Contrast Deep Blue */
+  --blue-50: #EFF6FF;
+  --blue-100: #DBEAFE;
+  --blue-200: #BFDBFE;
+  --blue-300: #93C5FD;
+  --blue-400: #60A5FA;
+  --blue-500: #3B82F6;
+  --blue-600: #2563EB;
+  --blue-700: #1D4ED8;
+  --blue-800: #1E40AF;
+  --blue-900: #1E3A8A;
+  --blue-950: #172554;
 
-  /* Canvas & Surfaces (Soft Off-White Warmth, Never Pure #FFF) */
-  --bg-linen: #FAFAFB;               /* Warm Off-White Canvas */
-  --surface-card: #FFFFFF;           /* Crisp Pure White Surface */
-  --surface-paper-tint: #F4F4F6;     /* Subtle Neutral Component Fill */
-  --surface-paper-hover: #EFEFF2;    /* Interactive Card Hover */
-  --surface-alert-info: #EFF6FF;     /* Soft Blue Alert Container */
-  --surface-nav-glass: rgba(250, 250, 251, 0.88);
-  --overlay-bg: rgba(17, 24, 39, 0.45); /* Calm backdrop blur */
+  --color-primary: #1D4ED8;              /* Royal Blue 700 (6.70:1 on white) */
+  --color-primary-hover: #1E40AF;        /* Royal Blue 800 */
+  --color-primary-light: #3B82F6;        /* Blue 500 */
+  --color-primary-dark: #1E3A8A;         /* Navy Blue 900 */
+  --color-secondary: #475569;            /* Slate 600 */
+  --color-primary-container: #EFF6FF;    /* Soft Blue Tint */
+  --color-on-primary-container: #1E40AF; /* High-contrast Blue 800 text */
+  --color-on-primary: #FFFFFF;
 
-  /* Typography (Apple Hierarchy) */
-  --text-ink: #111827;               /* Near-Black Primary Ink (Never Pure #000) */
-  --text-ink-muted: #6B7280;         /* Slate/Gray 500 Secondary (Ratio >= 4.5:1) */
-  --text-ink-tertiary: #9CA3AF;      /* Muted Meta Text */
+  /* ------------------------------------------------------------------------
+     2. CANVAS & ELEVATED SURFACES (Light: Warm Archival Paper)
+     ------------------------------------------------------------------------ */
+  --bg-linen: #F6F8FB;                   /* Cool-warm archival canvas */
+  --surface-card: #FFFFFF;               /* Crisp primary surface */
+  --surface-elevated: #FFFFFF;           /* Popovers / modals / floating bars */
+  --surface-paper-tint: #F1F5F9;         /* Slate 100 secondary surface */
+  --surface-paper-hover: #E8EEF6;        /* Soft cool hover */
+  --surface-hover: #E8EEF6;              /* Alias for auth/legacy rules */
+  --surface-alert-info: #EFF6FF;
+  --surface-nav-glass: rgba(246, 248, 251, 0.84);
+  --surface-topbar-glass: rgba(255, 255, 255, 0.82);
+  --overlay-bg: rgba(15, 23, 42, 0.48);
 
-  /* Borders & Specular Highlights */
-  --border-paper: rgba(0, 0, 0, 0.06); /* Hairline Border */
-  --border-paper-dark: rgba(0, 0, 0, 0.12);
-  --card-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --card-glow-border: rgba(37, 99, 235, 0.12);
+  /* ------------------------------------------------------------------------
+     3. TYPOGRAPHY & INK HIERARCHY (Light)
+     ------------------------------------------------------------------------ */
+  --text-ink: #0F172A;                   /* Slate 900 (17.2:1 on white) */
+  --text-ink-secondary: #334155;         /* Slate 700 (9.9:1 on white) */
+  --text-ink-muted: #475569;             /* Slate 600 (7.5:1 on white) */
+  --text-ink-tertiary: #64748B;          /* Slate 500 (4.76:1 on white — AA!) */
+
+  /* ------------------------------------------------------------------------
+     4. BORDERS, LIGHTING & DEPTH (Directional Light from Top-Center)
+     ------------------------------------------------------------------------ */
+  --border-paper: rgba(15, 23, 42, 0.08);
+  --border-paper-dark: rgba(15, 23, 42, 0.14);
+  --border-medium: rgba(15, 23, 42, 0.14); /* Alias for auth/legacy rules */
+  --border-subtle: rgba(15, 23, 42, 0.05);
+  --card-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --card-glow-border: rgba(29, 78, 216, 0.24);
+  --focus-ring: 0 0 0 3px rgba(29, 78, 216, 0.24);
+
+  /* Legacy & Bridge Variables */
+  --accent-brand: var(--color-primary);
+  --accent-brand-hover: var(--color-primary-hover);
+  --accent-brand-light: var(--color-primary-container);
+  --accent-gradient: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #1E40AF 0%, #1D4ED8 100%);
+  --accent-shadow: 0 4px 14px -2px rgba(29, 78, 216, 0.28), 0 1px 2px rgba(29, 78, 216, 0.16);
+  --accent-brand-rgb: 29, 78, 216;
+
+  /* App Bar & Drawer Clean Surfaces (Light) */
+  --appbar-bg: rgba(255, 255, 255, 0.92);
+  --appbar-text: #0F172A;
+  --drawer-header-bg: #FFFFFF;
+  --drawer-header-text: #0F172A;
+
+  /* Keepsake Warm Amber Brand Accent */
+  --brand-accent: #D97706;               /* Amber 600 (better text contrast) */
+  --brand-accent-bright: #F59E0B;        /* Amber 500 for fills/icons */
+  --brand-accent-light: #FEF3C7;         /* Amber 100 container */
+  --brand-accent-glow: rgba(245, 158, 11, 0.28);
+
+  /* Semantic Status Tokens (Strictly Separated from Brand Blue) */
+  --success-sage: #059669;               /* Emerald 600 */
+  --success-sage-light: #ECFDF5;
+  --success-sage-container: #ECFDF5;     /* Alias */
+  --success-sage-border: #A7F3D0;
+  --success-sage-dark: #065F46;
+  --success-sage-text: #065F46;          /* Alias */
+
+  --warning-amber: #B45309;              /* Amber 700 (AA text on light tint) */
+  --warning-amber-fill: #F59E0B;
+  --warning-amber-light: #FFFBEB;
+  --warning-amber-border: #FCD34D;
+
+  --warning-red: #DC2626;                /* Red 600 (4.83:1 on white) */
+  --warning-red-hover: #B91C1C;
+  --warning-red-light: #FEF2F2;
+  --warning-red-border: #FECACA;
+  --warning-red-dark: #991B1B;
+
+  --info-sky: #0284C7;
+  --info-sky-light: #E0F2FE;
+  --info-sky-border: #BAE6FD;
+  --info-sky-dark: #075985;
+
+  /* Category Distribution Colors (Collision-Free Palette) */
+  --cat-video: #DB2777;
+  --cat-images: #0284C7;
+  --cat-pdfs: #DC2626;
+  --cat-docs: #7C3AED;
+  --cat-sheets: #0D9488;
+  --cat-text: #D97706;
+  --cat-other: #64748B;
+
+  --folder-color: #D97706;
+  --video-color: #DB2777;
+  --pdf-color: #DC2626;
+  --image-color: #0284C7;
+  --doc-color: #7C3AED;
+  --sheet-color: #0D9488;
+  --text-color: #D97706;
+  --generic-color: #64748B;
+
+  --syncing-bg: #EFF6FF;
+  --syncing-text: #1E40AF;
+  --syncing-border: #BFDBFE;
+
+  /* Shimmer Tokens */
+  --shimmer-base: #E8EEF6;
+  --shimmer-highlight: #F8FAFC;
+
+  /* ------------------------------------------------------------------------
+     5. SPACING, RADII & COMPONENT SCALE (Strict 4px / 8px Rhythm)
+     ------------------------------------------------------------------------ */
+  --space-1: 0.25rem;   /* 4px */
+  --space-2: 0.5rem;    /* 8px */
+  --space-3: 0.75rem;   /* 12px */
+  --space-4: 1rem;      /* 16px */
+  --space-5: 1.25rem;   /* 20px */
+  --space-6: 1.5rem;    /* 24px */
+  --space-8: 2rem;      /* 32px */
+  --space-12: 3rem;     /* 48px */
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-pill: 9999px;
+  --radius-full: 9999px;
+
+  /* Component Dimensions */
+  --btn-height-primary: 46px;
+  --btn-height-secondary: 42px;
+  --btn-height-compact: 36px;
+  --btn-height-lg: 48px;
+  --btn-height-md: 42px;
+  --btn-height-sm: 36px;
+  --appbar-height: 60px;
+  --topbar-height: 56px;
+  --bottom-nav-height: 68px;
+  --sidebar-width: 264px;
+
+  /* Soft Multi-Layered Shadows (Ambient + Direct Key Light) */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 2px 6px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 4px 12px -2px rgba(15, 23, 42, 0.07), 0 2px 4px -1px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 16px 36px -8px rgba(15, 23, 42, 0.12), 0 4px 10px -2px rgba(15, 23, 42, 0.05);
+  --shadow-xl: 0 24px 56px -12px rgba(15, 23, 42, 0.18), 0 8px 18px -4px rgba(15, 23, 42, 0.06);
+  --shadow-fab: 0 10px 24px -4px rgba(29, 78, 216, 0.34), 0 2px 6px rgba(29, 78, 216, 0.18);
+
+  /* ------------------------------------------------------------------------
+     6. TYPOGRAPHY SCALE (Modular Type Ramp — Outfit Display + Inter Body)
+     ------------------------------------------------------------------------ */
+  --font-display: 'Outfit', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-display); /* Backward-compat alias */
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-xs: 0.75rem;      /* 12px — minimum legible floor */
+  --text-sm: 0.8125rem;    /* 13px */
+  --text-base: 0.9375rem;  /* 15px */
+  --text-md: 1rem;         /* 16px */
+  --text-lg: 1.125rem;     /* 18px */
+  --text-xl: 1.375rem;     /* 22px */
+  --text-2xl: 1.75rem;     /* 28px */
+
+  /* ------------------------------------------------------------------------
+     7. MOTION SYSTEM TOKENS (Natural Deceleration · Zero Gratuitous Bounce)
+     ------------------------------------------------------------------------ */
+  --motion-duration-instant: 90ms;
+  --motion-duration-fast: 160ms;
+  --motion-duration-base: 240ms;
+  --motion-duration-slow: 360ms;
+  --motion-duration-quick: 160ms;
+  --motion-duration-standard: 240ms;
+  --motion-duration-emphasized: 360ms;
+
+  --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --motion-ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
+  --motion-easing-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-easing-decelerate: cubic-bezier(0.0, 0.0, 0.2, 1.0);
+  --motion-easing-accelerate: cubic-bezier(0.4, 0.0, 1.0, 1.0);
+  --motion-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-spring-snappy: cubic-bezier(0.2, 0.9, 0.3, 1.0);
+
+  --motion-press-scale: 0.97;
+  --motion-hover-lift: translateY(-2px);
+  --motion-entry-translate: 8px;
+
+  --transition-smooth: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) ease, background-color var(--motion-duration-fast) ease, color var(--motion-duration-fast) ease;
+  --transition-spring: transform var(--motion-duration-base) var(--motion-spring);
+  --transition-press: transform var(--motion-duration-instant) var(--motion-ease-out);
+  --transition-colors: background-color 200ms var(--motion-ease-out), border-color 200ms var(--motion-ease-out), color 200ms var(--motion-ease-out), box-shadow 200ms var(--motion-ease-out);
+
+  color-scheme: light;
+}
+
+/* ==========================================================================
+   DARK THEME: Unified Obsidian Slate Vault (Harmonized Elevation Ladder)
+   Zero Pitch Black · Visible Structural Borders · Top-Edge Specular Rim
+   ========================================================================== */
+[data-theme="dark"] {
+  --color-primary: #60A5FA;              /* Crisp Sky-Royal Blue (6.9:1 on card) */
+  --color-primary-hover: #93C5FD;
+  --color-primary-light: #93C5FD;
+  --color-primary-dark: #2563EB;         /* Action fill for white text (5.17:1) */
+  --color-secondary: #94A3B8;
+  --color-primary-container: rgba(59, 130, 246, 0.16);
+  --color-on-primary-container: #93C5FD;
+  --color-on-primary: #FFFFFF;
+
+  /* Harmonized Canvas & Elevated Surface Ladder (One Unified Hue Family) */
+  --bg-linen: #0B1120;                   /* Deep Obsidian Navy Canvas */
+  --surface-card: #131B2E;               /* Elevated Card Surface */
+  --surface-elevated: #192338;           /* Modals / Popovers / Sheets */
+  --surface-paper-tint: #1B253A;         /* Component Fill / Inputs */
+  --surface-paper-hover: #243049;        /* Interactive Hover */
+  --surface-hover: #243049;              /* Alias */
+  --surface-alert-info: rgba(59, 130, 246, 0.12);
+  --surface-nav-glass: rgba(11, 17, 32, 0.84);
+  --surface-topbar-glass: rgba(11, 17, 32, 0.78);
+  --overlay-bg: rgba(4, 8, 18, 0.72);
+
+  /* Typography (Dark — Crisp, Zero Glare) */
+  --text-ink: #F1F5F9;                   /* Slate 100 (15.1:1 on card) */
+  --text-ink-secondary: #CBD5E1;         /* Slate 300 (11.2:1 on card) */
+  --text-ink-muted: #94A3B8;             /* Slate 400 (5.8:1 on card — AA+) */
+  --text-ink-tertiary: #7C8CA3;          /* Accessible muted meta (4.55:1) */
+
+  /* Borders & Specular Lighting (Visible Elevation) */
+  --border-paper: #263248;               /* Structural Border (Clear separation) */
+  --border-paper-dark: #33425E;
+  --border-medium: #33425E;              /* Alias */
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --card-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --card-glow-border: rgba(96, 165, 250, 0.34);
+  --focus-ring: 0 0 0 3px rgba(96, 165, 250, 0.30);
 
   /* Legacy & Bridge Variables */
   --accent-brand: var(--color-primary);
   --accent-brand-hover: var(--color-primary-hover);
   --accent-brand-light: var(--color-primary-container);
   --accent-gradient: linear-gradient(135deg, #2563EB 0%, #3B82F6 100%);
-  --accent-gradient-hover: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%);
-  --accent-shadow: 0 4px 14px rgba(37, 99, 235, 0.20);
-  --accent-brand-rgb: 37, 99, 235;
-
-  /* App Bar & Drawer Clean Backgrounds */
-  --appbar-bg: #FFFFFF;
-  --appbar-text: #111827;
-  --drawer-header-bg: #FFFFFF;
-  --drawer-header-text: #111827;
-
-  /* Keepsake Warm Amber & Status Accents */
-  --brand-accent: #F59E0B;           /* Warm Amber */
-  --brand-accent-light: #FFFBEB;     /* Amber 50 Container */
-  --brand-accent-glow: rgba(245, 158, 11, 0.25);
-
-  /* Semantic Status Tokens (Muted, Not Neon) */
-  --success-sage: #22C55E;           /* Muted Emerald Green */
-  --success-sage-light: #ECFDF5;     /* Emerald Container */
-  --success-sage-border: #A7F3D0;
-  --success-sage-dark: #15803D;
-
-  --warning-red: #EF4444;            /* Muted Crimson */
-  --warning-red-hover: #DC2626;
-  --warning-red-light: #FEF2F2;      /* Crimson Container */
-  --warning-red-border: #FECACA;
-  --warning-red-dark: #991B1B;
-
-  /* Category Distribution Colors */
-  --cat-video: #EC4899;
-  --cat-images: #0EA5E9;
-  --cat-pdfs: #EF4444;
-  --cat-docs: #8B5CF6;
-  --cat-sheets: #0D9488;
-  --cat-text: #F59E0B;
-  --cat-other: #64748B;
-
-  --folder-color: #D97706;
-  --video-color: #EC4899;
-  --pdf-color: #EF4444;
-  --image-color: #0EA5E9;
-  --doc-color: #8B5CF6;
-  --sheet-color: #0D9488;
-  --text-color: #F59E0B;
-  --generic-color: #64748B;
-
-  --syncing-bg: #EFF6FF;
-  --syncing-text: #1D4ED8;
-  --syncing-border: #BFDBFE;
-
-  /* Shimmer Tokens */
-  --shimmer-base: #F4F4F6;
-  --shimmer-highlight: #FFFFFF;
-
-  /* Radii Scale (Strict Apple Scale) */
-  --radius-xs: 4px;
-  --radius-sm: 8px;                  /* 8px */
-  --radius-md: 12px;                 /* 12px: Inputs, buttons */
-  --radius-lg: 16px;                 /* 16px: Cards, containers */
-  --radius-xl: 20px;                 /* 20px: Large cards */
-  --radius-2xl: 24px;                /* 24px: Sheets, modals */
-  --radius-pill: 28px;               /* 28px: Capsules, tabs */
-  --radius-full: 9999px;
-
-  /* Component Dimensions */
-  --btn-height-lg: 48px;
-  --btn-height-md: 42px;
-  --btn-height-sm: 36px;
-  --appbar-height: 60px;
-  --bottom-nav-height: 68px;
-  --sidebar-width: 250px;
-
-  /* Soft Layered Shadows (Apple Depth) */
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.04);
-  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
-  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.10), 0 2px 6px rgba(16, 24, 40, 0.05);
-  --shadow-fab: 0 8px 24px rgba(37, 99, 235, 0.25);
-
-  /* Typography Fonts */
-  --font-serif: 'Outfit', 'Inter', system-ui, -apple-system, sans-serif;
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-
-  /* Modern Motion & Transition Tokens (Apple iOS Design System) */
-  --motion-duration-instant: 100ms;
-  --motion-duration-fast: 180ms;
-  --motion-duration-base: 280ms;
-  --motion-duration-slow: 420ms;
-  --motion-duration-quick: 180ms;
-  --motion-duration-standard: 280ms;
-  --motion-duration-emphasized: 420ms;
-
-  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --motion-ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
-  --motion-easing-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
-  --motion-easing-decelerate: cubic-bezier(0.0, 0.0, 0.22, 1.0);
-  --motion-easing-accelerate: cubic-bezier(0.4, 0.0, 1.0, 1.0);
-  --motion-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --motion-spring-snappy: cubic-bezier(0.18, 0.9, 0.32, 1.04);
-
-  --motion-press-scale: 0.97;
-  --motion-hover-lift: translateY(-2px);
-  --motion-entry-translate: 10px;
-
-  /* Scoped Transitions (Smooth color transition 200-300ms) */
-  --transition-smooth: transform var(--motion-duration-base) var(--motion-ease-out), opacity var(--motion-duration-base) var(--motion-ease-out), box-shadow var(--motion-duration-base) var(--motion-ease-out);
-  --transition-spring: transform var(--motion-duration-base) var(--motion-spring);
-  --transition-press: transform var(--motion-duration-instant) var(--motion-ease-out);
-  --transition-colors: background-color 250ms cubic-bezier(0.22, 1, 0.36, 1), border-color 250ms cubic-bezier(0.22, 1, 0.36, 1), color 250ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 250ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* --------------------------------------------------------------------------
-   DARK THEME: Deep Neutral Charcoal (#0B0B0F / #121214) & Crisp Surfaces (#1C1C1E)
-   (No Pure Pitch Black #000000; Surface Elevation Ratio >= 3.0:1)
-   -------------------------------------------------------------------------- */
-[data-theme="dark"] {
-  --color-primary: #3B82F6;          /* Refined Blue 500 */
-  --color-primary-hover: #60A5FA;    /* Blue 400 */
-  --color-primary-dark: #2563EB;     /* Blue 600 */
-  --color-secondary: #9CA3AF;        /* Gray 400 */
-  --color-primary-container: #1E293B;/* Slate 800 Deep Container */
-  --color-on-primary-container: #93C5FD; /* Light Blue Text */
-
-  /* Canvas & Elevated Surfaces (Deep Neutral, Never Pure Pitch Black) */
-  --bg-linen: #0B0B0F;               /* Deep Neutral Background */
-  --surface-card: #141419;           /* Elevated Surface Card */
-  --surface-paper-tint: #1C1C22;     /* Component Surface Fill */
-  --surface-paper-hover: #24242C;    /* Interactive Card Hover */
-  --surface-alert-info: #0F172A;
-  --surface-nav-glass: rgba(20, 20, 25, 0.88);
-  --overlay-bg: rgba(0, 0, 0, 0.70);
-
-  /* Typography (Dark) */
-  --text-ink: #F5F5F7;               /* Softened White Primary Ink */
-  --text-ink-muted: #9CA3AF;         /* Slate/Gray 400 Muted Text */
-  --text-ink-tertiary: #6B7280;
-
-  /* Borders & Specular Highlights */
-  --border-paper: #23232A;           /* Subtle Dark Border */
-  --border-paper-dark: #2F2F38;
-  --card-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --card-glow-border: rgba(59, 130, 246, 0.20);
-
-  /* Legacy & Bridge Variables */
-  --accent-brand: var(--color-primary);
-  --accent-brand-hover: var(--color-primary-hover);
-  --accent-brand-light: var(--color-primary-container);
-  --accent-gradient: linear-gradient(135deg, #3B82F6 0%, #60A5FA 100%);
-  --accent-gradient-hover: linear-gradient(135deg, #60A5FA 0%, #93C5FD 100%);
-  --accent-shadow: 0 4px 20px rgba(96, 165, 250, 0.25);
+  --accent-gradient-hover: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
+  --accent-shadow: 0 6px 18px -4px rgba(37, 99, 235, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   --accent-brand-rgb: 96, 165, 250;
 
-  /* App Bar & Drawer Elevated Surfaces (Dark) */
-  --appbar-bg: #151C2C;
-  --appbar-text: #F8FAFC;
-  --drawer-header-bg: #151C2C;
-  --drawer-header-text: #F8FAFC;
+  /* App Bar & Drawer Elevated Surfaces (Dark — Unified!) */
+  --appbar-bg: rgba(19, 27, 46, 0.94);
+  --appbar-text: #F1F5F9;
+  --drawer-header-bg: #131B2E;
+  --drawer-header-text: #F1F5F9;
 
-  /* Keepsake Warm Amber & Status Accents */
-  --brand-accent: #F59E0B;
-  --brand-accent-light: #FBBF24;
-  --brand-accent-glow: rgba(245, 158, 11, 0.45);
+  /* Keepsake Warm Amber Accent */
+  --brand-accent: #FBBF24;
+  --brand-accent-bright: #F59E0B;
+  --brand-accent-light: rgba(245, 158, 11, 0.16);
+  --brand-accent-glow: rgba(245, 158, 11, 0.32);
 
-  --success-sage: #34D399;           /* Mint 400 (Status Only) */
-  --success-sage-light: #064E3B;
-  --success-sage-border: #065F46;
-  --success-sage-dark: #A7F3D0;
+  /* Semantic Status Tokens (Dark) */
+  --success-sage: #34D399;
+  --success-sage-light: rgba(16, 185, 129, 0.14);
+  --success-sage-container: rgba(16, 185, 129, 0.14);
+  --success-sage-border: rgba(52, 211, 153, 0.30);
+  --success-sage-dark: #6EE7B7;
+  --success-sage-text: #6EE7B7;
+
+  --warning-amber: #FBBF24;
+  --warning-amber-fill: #F59E0B;
+  --warning-amber-light: rgba(245, 158, 11, 0.14);
+  --warning-amber-border: rgba(251, 191, 36, 0.32);
 
   --warning-red: #F87171;
   --warning-red-hover: #EF4444;
-  --warning-red-light: #450A0A;
-  --warning-red-border: #7F1D1D;
-  --warning-red-dark: #FECACA;
+  --warning-red-light: rgba(239, 68, 68, 0.14);
+  --warning-red-border: rgba(248, 113, 113, 0.32);
+  --warning-red-dark: #FCA5A5;
+
+  --info-sky: #38BDF8;
+  --info-sky-light: rgba(56, 189, 248, 0.14);
+  --info-sky-border: rgba(56, 189, 248, 0.32);
+  --info-sky-dark: #7DD3FC;
 
   /* Category Distribution Colors (Dark) */
   --cat-video: #F472B6;
-  --cat-images: #38BDF8;            /* Sky 400 (Cyan) */
+  --cat-images: #38BDF8;
   --cat-pdfs: #F87171;
   --cat-docs: #A78BFA;
-  --cat-sheets: #2DD4BF;            /* Teal 400 */
+  --cat-sheets: #2DD4BF;
   --cat-text: #FBBF24;
   --cat-other: #94A3B8;
 
-  --folder-color: #FBBF24;          /* Warm Gold Folder */
+  --folder-color: #FBBF24;
   --video-color: #F472B6;
   --pdf-color: #F87171;
   --image-color: #38BDF8;
@@ -232,24 +326,28 @@
   --text-color: #FBBF24;
   --generic-color: #94A3B8;
 
-  --syncing-bg: #082F49;
-  --syncing-text: #38BDF8;
-  --syncing-border: #0C4A6E;
+  --syncing-bg: rgba(56, 189, 248, 0.14);
+  --syncing-text: #7DD3FC;
+  --syncing-border: rgba(56, 189, 248, 0.30);
 
-  /* Shimmer Tokens (Dark) */
-  --shimmer-base: #182235;
-  --shimmer-highlight: #22304A;
+  /* Shimmer Tokens (Dark — Unified Slate Navy) */
+  --shimmer-base: #192338;
+  --shimmer-highlight: #24324D;
 
-  /* Shadows (Dark) */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 6px 18px -2px rgba(0, 0, 0, 0.6);
-  --shadow-lg: 0 16px 32px -6px rgba(0, 0, 0, 0.75);
-  --shadow-fab: 0 8px 24px rgba(96, 165, 250, 0.35);
+  /* Shadows (Dark — Deep Grounded Shadows + Subtle Top Rim) */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.02);
+  --shadow-md: 0 8px 20px -4px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 18px 40px -8px rgba(0, 0, 0, 0.68), 0 6px 14px rgba(0, 0, 0, 0.38);
+  --shadow-xl: 0 28px 64px -12px rgba(0, 0, 0, 0.78);
+  --shadow-fab: 0 10px 28px -4px rgba(37, 99, 235, 0.52);
+
+  color-scheme: dark;
 }
 
-/* --------------------------------------------------------------------------
+/* ==========================================================================
    ACCESSIBILITY: WCAG 2.2 Criterion 2.3.3 Motion & Vestibular Support
-   -------------------------------------------------------------------------- */
+   ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

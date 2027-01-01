@@ -32,6 +32,10 @@ function applyThemeToDOM(effectiveTheme: Theme, mode: ThemeMode) {
   if (typeof document === 'undefined') return;
   document.documentElement.setAttribute('data-theme', effectiveTheme);
   document.documentElement.classList.toggle('dark', effectiveTheme === 'dark');
+  const metaTags = document.querySelectorAll('meta[name="theme-color"]');
+  metaTags.forEach((tag) => {
+    tag.setAttribute('content', effectiveTheme === 'dark' ? '#0B1120' : '#1D4ED8');
+  });
   localStorage.setItem('famdoc-theme-mode', mode);
   localStorage.setItem('famdoc_theme', effectiveTheme);
 }
@@ -40,7 +44,6 @@ const initialMode = getStoredMode();
 const initialTheme = resolveEffectiveTheme(initialMode);
 applyThemeToDOM(initialTheme, initialMode);
 
-// Setup system color scheme listener
 if (typeof window !== 'undefined' && window.matchMedia) {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
     const currentMode = getStoredMode();

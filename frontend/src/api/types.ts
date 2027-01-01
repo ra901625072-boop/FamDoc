@@ -5,15 +5,18 @@ export interface User {
   username: string;
   email: string;
   role: UserRole;
-  family_id?: number | null;
+  family_id?: number | string | null;
   family_name?: string | null;
   created_at?: string;
   avatar_url?: string;
+  has_password?: boolean;
+  has_google?: boolean;
 }
 
 export interface AuthResponse {
   access_token: string;
   token_type: string;
+  session_id?: string;
   user?: User;
 }
 
@@ -67,6 +70,12 @@ export interface DashboardStats {
   used_storage_bytes?: number;
   storage_provider?: string;
   storage_quota_bytes?: number;
+  storage_available_bytes?: number;
+  storage_raw_capacity_bytes?: number;
+  storage_drive_used_bytes?: number;
+  storage_other_used_bytes?: number;
+  storage_has_unlimited?: boolean;
+  storage_uses_pooled_drives?: boolean;
   storage_breakdown?: Record<string, { size: number; count: number }>;
   category_breakdown?: CategoryBreakdown;
   recent_files?: FileItem[];
@@ -91,12 +100,18 @@ export interface StorageConfig {
   google_configured?: boolean;
   has_env_credentials?: boolean;
   user_contributed_storage_bytes?: number;
+  user_available_storage_bytes?: number;
   user_has_connected_account?: boolean;
   accounts?: StorageAccount[];
   total_capacity_bytes: number;
   total_used_bytes?: number;
   used_bytes?: number;
+  available_bytes?: number;
   free_bytes?: number;
+  raw_capacity_bytes?: number;
+  drive_used_bytes?: number;
+  other_used_bytes?: number;
+  has_unlimited_account?: boolean;
   google_accounts_count?: number;
   is_pooling_active?: boolean;
 }
@@ -116,6 +131,13 @@ export interface StorageAccount {
   member_role?: string | null;
   cached_quota_total?: number | null;
   cached_quota_used?: number | null;
+  raw_capacity_bytes?: number | null;
+  drive_used_bytes?: number;
+  famdoc_used_bytes?: number;
+  other_used_bytes?: number;
+  available_bytes?: number | null;
+  effective_capacity_bytes?: number | null;
+  is_unlimited?: boolean;
   storage_limit_bytes?: number;
   storage_used_bytes?: number;
   is_active?: boolean;
@@ -154,6 +176,10 @@ export interface FamilyMember {
   joined_at: string;
   storage_connected?: boolean;
   storage_contributed_bytes?: number;
+  storage_available_bytes?: number;
+  storage_famdoc_used_bytes?: number;
+  storage_raw_total_bytes?: number;
+  storage_is_unlimited?: boolean;
   storage_account_email?: string | null;
 }
 

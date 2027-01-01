@@ -127,6 +127,7 @@ async function performRequest<T>(path: string, options: RequestInit = {}): Promi
       const isMockToken = token && token.startsWith('mock_e2e_');
       if (!isMockToken) {
         localStorage.removeItem('famdoc_token');
+        localStorage.removeItem('famdoc_session_id');
         localStorage.removeItem('famdoc_user');
         const hash = window.location.hash || '';
         const pathname = window.location.pathname || '';
@@ -196,6 +197,9 @@ export const api = {
       });
       if (data && data.access_token && typeof window !== 'undefined') {
         localStorage.setItem('famdoc_token', data.access_token);
+        if (data.session_id) {
+          localStorage.setItem('famdoc_session_id', data.session_id);
+        }
         if (data.user) {
           localStorage.setItem('famdoc_user', JSON.stringify(data.user));
         }
@@ -213,6 +217,9 @@ export const api = {
       });
       if (data && data.access_token && typeof window !== 'undefined') {
         localStorage.setItem('famdoc_token', data.access_token);
+        if (data.session_id) {
+          localStorage.setItem('famdoc_session_id', data.session_id);
+        }
         if (data.user) {
           localStorage.setItem('famdoc_user', JSON.stringify(data.user));
         }
@@ -235,6 +242,9 @@ export const api = {
       });
       if (data && data.access_token && typeof window !== 'undefined') {
         localStorage.setItem('famdoc_token', data.access_token);
+        if (data.session_id) {
+          localStorage.setItem('famdoc_session_id', data.session_id);
+        }
         if (data.user) {
           localStorage.setItem('famdoc_user', JSON.stringify(data.user));
         }
@@ -275,6 +285,7 @@ export const api = {
       } finally {
         if (typeof window !== 'undefined') {
           localStorage.removeItem('famdoc_token');
+          localStorage.removeItem('famdoc_session_id');
           localStorage.removeItem('famdoc_user');
         }
       }

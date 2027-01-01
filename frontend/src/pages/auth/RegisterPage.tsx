@@ -4,9 +4,24 @@ import { motion, AnimatePresence } from 'motion/react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
+import { SoundToggle } from '../../components/common/SoundToggle';
 import { GoogleSignInButton } from '../../components/auth/GoogleSignInButton';
+import { playSound } from '../../lib/sound';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { scaleInVariants, easings } from '../../lib/motion';
+
+function getStrength(pw: string) {
+  if (!pw) return { score: 0, label: '', color: 'var(--surface-paper-hover)' };
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (/[A-Z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) score++;
+  if (score <= 1) return { score: 1, label: 'Weak', color: 'var(--warning-red)' };
+  if (score === 2) return { score: 2, label: 'Fair', color: 'var(--warning-amber-fill)' };
+  if (score === 3) return { score: 3, label: 'Good', color: 'var(--info-sky)' };
+  return { score: 4, label: 'Strong', color: 'var(--success-sage)' };
+}
 
 export function RegisterPage() {
   const [username, setUsername] = useState('');
@@ -18,6 +33,8 @@ export function RegisterPage() {
   const setAuth = useAuthStore((s) => s.setAuth);
   const navigate = useNavigate();
 
+  const strength = getStrength(password);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -26,13 +43,15 @@ export function RegisterPage() {
     try {
       const res = await api.auth.register(username, email, password);
       if (res.access_token) {
-        setAuth(res.access_token, res.user);
+        setAuth(res.access_token, res.user, res.session_id);
       } else {
         const loginRes = await api.auth.login(email, password);
-        setAuth(loginRes.access_token, loginRes.user);
+        setAuth(loginRes.access_token, loginRes.user, loginRes.session_id);
       }
+      playSound('success');
       navigate('/dashboard');
     } catch (err: unknown) {
+      playSound('error');
       const msg = err instanceof Error ? err.message : 'Registration failed.';
       setError(msg);
     } finally {
@@ -43,7 +62,8 @@ export function RegisterPage() {
   return (
     <div className="guest-wrapper">
       <div className="landing-ambient-glow" aria-hidden="true" />
-      <div className="guest-theme-toggle">
+      <div className="guest-theme-toggle" style={{ display: 'flex', gap: '0.45rem' }}>
+        <SoundToggle />
         <ThemeToggle />
       </div>
 
@@ -53,10 +73,9 @@ export function RegisterPage() {
         initial="initial"
         animate="animate"
         className="famdoc-card auth-card"
-        style={{ position: 'relative', zIndex: 1 }}
       >
         <div className="auth-header">
-          <Link to="/" className="auth-crest-container" title="Back to home">
+          <Link to="/" className="auth-crest-container" title="Back to home" onClick={() => playSound('nav')}>
             <img src="/img/logo.svg" alt="FamDoc Crest" className="auth-crest-img" />
           </Link>
           <h1 className="auth-title">Create Family Vault</h1>
@@ -67,79 +86,94 @@ export function RegisterPage() {
           {error && (
             <motion.div
               id="error-alert"
+              role="alert"
               className="famdoc-alert warning"
-              initial={{ opacity: 0, y: -6, height: 0 }}
-              animate={{ opacity: 1, y: 0, height: 'auto', x: [0, -4, 4, -3, 3, 0] }}
-              exit={{ opacity: 0, y: -6, height: 0 }}
-              transition={{ duration: 0.35, ease: easings.easeInOut }}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem', overflow: 'hidden' }}
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0, x: [0, -4, 4, -3, 3, 0] }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.32, ease: easings.easeInOut }}
             >
-              <AlertCircle style={{ width: '1rem', height: '1rem', flexShrink: 0 }} />
+              <AlertCircle style={{ width: '1rem', height: '1rem', flexShrink: 0, marginTop: '0.15rem' }} />
               <div id="error-message">{error}</div>
             </motion.div>
           )}
         </AnimatePresence>
 
         <form id="register-form" onSubmit={handleSubmit}>
-          <div className="form-group" style={{ marginBottom: '1.25rem' }}>
-            <label htmlFor="username" className="form-label" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: 600, fontSize: '0.85rem' }}>
-              Your Name / Username
-            </label>
+          <div className="form-group">
+            <label htmlFor="username" className="form-label">Your Name / Username</label>
             <input
               id="username"
               type="text"
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="e.g. rajput_admin"
               required
               className="form-control"
-              style={{ width: '100%', boxSizing: 'border-box' }}
             />
           </div>
 
-          <div className="form-group" style={{ marginBottom: '1.25rem' }}>
-            <label htmlFor="email" className="form-label" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: 600, fontSize: '0.85rem' }}>
-              Email Address
-            </label>
+          <div className="form-group">
+            <label htmlFor="email" className="form-label">Email Address</label>
             <input
               id="email"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
               required
               className="form-control"
-              style={{ width: '100%', boxSizing: 'border-box' }}
             />
           </div>
 
-          <div className="form-group" style={{ marginBottom: '1.5rem' }}>
-            <label htmlFor="password" className="form-label" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: 600, fontSize: '0.85rem' }}>
-              Master Vault Password
-            </label>
+          <div className="form-group" style={{ marginBottom: '1.35rem' }}>
+            <label htmlFor="password" className="form-label">Master Vault Password</label>
             <div className="password-input-wrapper">
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters with 1 uppercase & 1 number"
+                placeholder="Min. 8 chars with 1 uppercase & 1 number"
                 required
                 className="form-control"
-                style={{ width: '100%', boxSizing: 'border-box' }}
               />
               <button
                 type="button"
                 className="password-toggle-btn"
                 aria-label="Toggle password visibility"
-                onClick={() => setShowPassword(!showPassword)}
+                onClick={() => {
+                  playSound('tap');
+                  setShowPassword(!showPassword);
+                }}
               >
-                {showPassword ? <EyeOff style={{ width: '1rem', height: '1rem' }} /> : <Eye style={{ width: '1rem', height: '1rem' }} />}
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-ink-muted)', marginTop: '0.35rem', display: 'block' }}>
-              Minimum 8 characters with uppercase letter & number.
-            </span>
+            {password ? (
+              <div className="password-strength-meter" aria-live="polite">
+                <div className="password-strength-bars">
+                  {[1, 2, 3, 4].map((step) => (
+                    <span
+                      key={step}
+                      className="password-strength-bar"
+                      style={{ backgroundColor: strength.score >= step ? strength.color : undefined }}
+                    />
+                  ))}
+                </div>
+                <div className="password-strength-meta">
+                  <span>Strength: <strong style={{ color: strength.color }}>{strength.label}</strong></span>
+                  <span>8+ chars &bull; A–Z &bull; 0–9</span>
+                </div>
+              </div>
+            ) : (
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-ink-muted)', marginTop: '0.35rem', display: 'block' }}>
+                Minimum 8 characters with an uppercase letter and a number.
+              </span>
+            )}
           </div>
 
           <motion.button
@@ -147,37 +181,38 @@ export function RegisterPage() {
             id="btn-submit"
             disabled={loading}
             className="btn btn-primary"
-            whileHover={{ y: -2 }}
+            whileHover={{ y: -1 }}
             whileTap={{ scale: 0.97 }}
-            style={{ width: '100%', marginTop: '0.5rem' }}
+            style={{ width: '100%' }}
           >
             <i className={loading ? 'fas fa-spinner fa-spin' : 'fas fa-plus-circle'} aria-hidden="true" />
             <span>{loading ? 'Initializing Vault...' : 'Create Family Vault'}</span>
           </motion.button>
         </form>
 
-        <div className="auth-footer" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginTop: '1.75rem', textAlign: 'center', fontSize: '0.9rem' }}>
+        <div className="auth-footer">
           <div>
             Already have a vault?{' '}
-            <Link to="/login" style={{ color: 'var(--color-primary)', fontWeight: 700 }}>
-              Sign In
-            </Link>
+            <Link to="/login" onClick={() => playSound('nav')}>Sign In</Link>
           </div>
           <div>
             Joining an existing family?{' '}
-            <Link to="/join" style={{ color: 'var(--brand-accent)', fontWeight: 700 }}>
+            <Link to="/join" style={{ color: 'var(--brand-accent)' }} onClick={() => playSound('nav')}>
               Enter Invite Code
             </Link>
           </div>
         </div>
 
-        <div className="auth-divider" style={{ margin: '1.75rem 0 1.25rem 0' }}>
+        <div className="auth-divider">
           <span>or register with</span>
         </div>
 
         <GoogleSignInButton
           label="Sign up with Google"
-          onError={(msg) => setError(msg)}
+          onError={(msg) => {
+            playSound('error');
+            setError(msg);
+          }}
         />
       </motion.div>
     </div>
