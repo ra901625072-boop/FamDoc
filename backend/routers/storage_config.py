@@ -215,8 +215,8 @@ def disconnect_storage_account(
 
     from storage.storage_manager import StorageManager
     def _run_migration():
-        from database import SessionLocal
-        session = SessionLocal()
+        from database import get_session
+        session = get_session()
         try:
             StorageManager().migrate_account_files(account_id, session)
         finally:

@@ -1,10 +1,11 @@
 use crate::crypto::{
-    create_session_token, hash_family_secret_code_lookup, hash_otp_code, hash_password,
+    create_persistent_session_token, hash_family_secret_code_lookup, hash_otp_code, hash_password,
     verify_otp_code, verify_password,
 };
 use crate::db::models::{FamilyRow, UserResponse, UserRow};
 use crate::db::repo::{
-    map_family_pg, map_family_sq, map_user_pg, map_user_sq, pg_dt, pg_i64, sq_dt,
+    create_user_session, map_family_pg, map_family_sq, map_user_pg, map_user_sq, pg_dt, pg_i64,
+    revoke_all_user_sessions, revoke_user_session, sq_dt,
 };
 use crate::db::DbPool;
 use crate::error::{AppError, AppResult};
@@ -158,22 +159,33 @@ async fn issue_and_persist_session(
     state: &AppState,
     user: &UserRow,
     client_type: &str,
+    headers: &HeaderMap,
 ) -> AppResult<Value> {
-    let (token, jti) = create_session_token(
+    let (token, jti, session_id) = create_persistent_session_token(
         &state.config.jwt_secret,
         &state.config.jwt_algorithm,
         &user.email,
         user.id,
         &user.role,
         client_type,
-        None,
     )
     .map_err(AppError::internal)?;
 
-    set_user_jti(&state.db, user.id, client_type, Some(&jti)).await?;
+    let user_agent = headers.get("user-agent").and_then(|v| v.to_str().ok());
+    create_user_session(
+        &state.db,
+        &session_id,
+        user.id,
+        client_type,
+        &jti,
+        user_agent,
+    )
+    .await?;
+
     Ok(json!({
         "access_token": token,
-        "token_type": "bearer"
+        "token_type": "bearer",
+        "session_id": session_id
     }))
 }
 
@@ -329,6 +341,173 @@ async fn delete_user_row(pool: &DbPool, user_id: i64) -> Result<(), sqlx::Error>
         }
     }
     Ok(())
+}
+
+/// Atomically moves an authenticated user out of an empty, solo auto-created vault
+/// (admin_id == user_id, 1 member, 0 files incl. trashed, 0 folders incl. trashed,
+/// 0 storage_accounts, 0 shared_links) into `target_family_id` as a `member`.
+/// Returns `Ok(true)` if moved, `Ok(false)` if the existing family has data or other members.
+async fn try_move_empty_solo_family(
+    pool: &DbPool,
+    user_id: i64,
+    old_family_id: &str,
+    target_family_id: &str,
+) -> Result<bool, sqlx::Error> {
+    if old_family_id == target_family_id {
+        return Ok(false);
+    }
+    let now = Utc::now();
+    match pool {
+        DbPool::Sqlite(p) => {
+            let mut tx = p.begin().await?;
+            let admin_id: Option<i64> =
+                sqlx::query_scalar("SELECT admin_id FROM families WHERE id = ?")
+                    .bind(old_family_id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if admin_id != Some(user_id) {
+                tx.rollback().await?;
+                return Ok(false);
+            }
+            let member_cnt: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM family_members WHERE family_id = ?")
+                    .bind(old_family_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            let file_cnt: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE family_id = ?")
+                    .bind(old_family_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            let folder_cnt: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM folders WHERE family_id = ?")
+                    .bind(old_family_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            let storage_cnt: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM storage_accounts WHERE family_id = ?")
+                    .bind(old_family_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            let link_cnt: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM shared_links WHERE family_id = ?")
+                    .bind(old_family_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if member_cnt != 1
+                || file_cnt != 0
+                || folder_cnt != 0
+                || storage_cnt != 0
+                || link_cnt != 0
+            {
+                tx.rollback().await?;
+                return Ok(false);
+            }
+            sqlx::query("DELETE FROM audit_logs WHERE family_id = ?")
+                .bind(old_family_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM family_members WHERE family_id = ?")
+                .bind(old_family_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM families WHERE id = ?")
+                .bind(old_family_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE users SET role = 'member' WHERE id = ?")
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO family_members (family_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+            )
+            .bind(target_family_id)
+            .bind(user_id)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(true)
+        }
+        DbPool::Postgres(p) => {
+            let mut tx = p.begin().await?;
+            let admin_id: Option<i32> =
+                sqlx::query_scalar("SELECT admin_id FROM families WHERE id = $1 FOR UPDATE")
+                    .bind(old_family_id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if admin_id.map(i64::from) != Some(user_id) {
+                tx.rollback().await?;
+                return Ok(false);
+            }
+            let member_cnt: i64 = sqlx::query_scalar(
+                "SELECT CAST(COUNT(*) AS BIGINT) FROM family_members WHERE family_id = $1",
+            )
+            .bind(old_family_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let file_cnt: i64 = sqlx::query_scalar(
+                "SELECT CAST(COUNT(*) AS BIGINT) FROM files WHERE family_id = $1",
+            )
+            .bind(old_family_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let folder_cnt: i64 = sqlx::query_scalar(
+                "SELECT CAST(COUNT(*) AS BIGINT) FROM folders WHERE family_id = $1",
+            )
+            .bind(old_family_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let storage_cnt: i64 = sqlx::query_scalar(
+                "SELECT CAST(COUNT(*) AS BIGINT) FROM storage_accounts WHERE family_id = $1",
+            )
+            .bind(old_family_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let link_cnt: i64 = sqlx::query_scalar(
+                "SELECT CAST(COUNT(*) AS BIGINT) FROM shared_links WHERE family_id = $1",
+            )
+            .bind(old_family_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if member_cnt != 1
+                || file_cnt != 0
+                || folder_cnt != 0
+                || storage_cnt != 0
+                || link_cnt != 0
+            {
+                tx.rollback().await?;
+                return Ok(false);
+            }
+            sqlx::query("DELETE FROM audit_logs WHERE family_id = $1")
+                .bind(old_family_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM family_members WHERE family_id = $1")
+                .bind(old_family_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM families WHERE id = $1")
+                .bind(old_family_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+                .bind(user_id as i32)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO family_members (family_id, user_id, role, joined_at) VALUES ($1, $2, 'member', $3)",
+            )
+            .bind(target_family_id)
+            .bind(user_id as i32)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(true)
+        }
+    }
 }
 
 async fn insert_user(
@@ -553,7 +732,7 @@ pub async fn register(
     let email = validate_email(&body.email)?;
     validate_password_strength(&body.password)?;
 
-    if let Some(existing) = find_user_by_email(&state.db, &email, false).await? {
+    if let Some(existing) = find_user_by_email(&state.db, &email, true).await? {
         if existing.role == "member" && is_orphaned_member(&state.db, &existing).await? {
             delete_user_row(&state.db, existing.id).await?;
         } else {
@@ -598,7 +777,7 @@ pub async fn login(
     check_login_rate_limit(&state, &ip).await?;
     let email = validate_email(&creds.email)?;
 
-    let user = find_user_by_email(&state.db, &email, false)
+    let user = find_user_by_email(&state.db, &email, true)
         .await?
         .ok_or_else(|| AppError::UnauthorizedBearer("Incorrect email or password".to_string()))?;
 
@@ -620,7 +799,7 @@ pub async fn login(
         .reset_key(&format!("auth_login:{ip}"))
         .await;
     let client_type = detect_client_type(&headers);
-    let token_res = issue_and_persist_session(&state, &user, client_type).await?;
+    let token_res = issue_and_persist_session(&state, &user, client_type, &headers).await?;
     Ok(Json(token_res))
 }
 
@@ -736,7 +915,62 @@ pub async fn google_verify(
     }
 
     let user = match user {
-        Some(u) => u,
+        Some(mut u) => {
+            if let Some(invite) = verify_in.invite_code.as_deref().filter(|s| !s.is_empty()) {
+                let matched = find_family_by_secret_code(&state.db, invite)
+                    .await?
+                    .ok_or_else(|| AppError::bad_request("Invalid family secret code."))?;
+                if let Some(exp) = matched.expires_at {
+                    if exp < Utc::now() {
+                        return Err(AppError::bad_request("Family secret code has expired."));
+                    }
+                }
+                if u.family_id.as_deref() != Some(matched.id.as_str()) {
+                    let count = family_member_count(&state.db, &matched.id).await?;
+                    if count >= matched.max_members {
+                        return Err(AppError::forbidden("This family vault is full."));
+                    }
+                    if is_orphaned_member(&state.db, &u).await? {
+                        match &state.db {
+                            DbPool::Sqlite(p) => {
+                                sqlx::query("UPDATE users SET role = 'member' WHERE id = ?")
+                                    .bind(u.id)
+                                    .execute(p)
+                                    .await?;
+                            }
+                            DbPool::Postgres(p) => {
+                                sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+                                    .bind(u.id as i32)
+                                    .execute(p)
+                                    .await?;
+                            }
+                        }
+                        insert_family_member(&state.db, &matched.id, u.id, "member").await?;
+                        u.role = "member".to_string();
+                        u.family_id = Some(matched.id.clone());
+                        state.caches.invalidate_family(&matched.id);
+                    } else if let Some(old_fid) = u.family_id.clone() {
+                        let moved =
+                            try_move_empty_solo_family(&state.db, u.id, &old_fid, &matched.id)
+                                .await?;
+                        if !moved {
+                            return Err(AppError::bad_request(
+                                "This Google account already belongs to an active family vault with files or members. Sign in normally to access it.",
+                            ));
+                        }
+                        u.role = "member".to_string();
+                        u.family_id = Some(matched.id.clone());
+                        state.caches.invalidate_family(&old_fid);
+                        state.caches.invalidate_family(&matched.id);
+                    } else {
+                        return Err(AppError::bad_request(
+                            "This Google account is already associated with a family group.",
+                        ));
+                    }
+                }
+            }
+            u
+        }
         None => {
             let clean_base: String = name
                 .replace(' ', "_")
@@ -800,7 +1034,7 @@ pub async fn google_verify(
         .reset_key(&format!("auth_login:{ip}"))
         .await;
     let client_type = detect_client_type(&headers);
-    let token_res = issue_and_persist_session(&state, &user, client_type).await?;
+    let token_res = issue_and_persist_session(&state, &user, client_type, &headers).await?;
     Ok(Json(token_res))
 }
 
@@ -818,9 +1052,6 @@ pub async fn family_login(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    if let Some(pw) = provided_password {
-        validate_password_strength(pw)?;
-    }
     let sc_len = login_in.secret_code.chars().count();
     if !(8..=12).contains(&sc_len) {
         return Err(AppError::UnprocessableEntity(
@@ -842,21 +1073,38 @@ pub async fn family_login(
         }
     }
 
-    let current_members = family_member_count(&state.db, &matched.id).await?;
-    if current_members >= matched.max_members {
-        return Err(AppError::forbidden(
-            "This family is full. Contact your family admin.",
-        ));
-    }
-
-    let user = if let Some(mut existing) = find_user_by_email(&state.db, &email, false).await? {
+    let mut needs_member_insert = true;
+    let user = if let Some(mut existing) = find_user_by_email(&state.db, &email, true).await? {
+        if existing.family_id.as_deref() != Some(matched.id.as_str()) {
+            let current_members = family_member_count(&state.db, &matched.id).await?;
+            if current_members >= matched.max_members {
+                return Err(AppError::forbidden(
+                    "This family is full. Contact your family admin.",
+                ));
+            }
+        }
         if is_orphaned_member(&state.db, &existing).await? {
-            // Never bypass authentication for an existing password- or Google-protected account
-            if provided_password.is_none()
-                && (existing.password_hash.is_some() || existing.google_id.is_some())
-            {
+            if let Some(pw) = provided_password {
+                if let Some(pw_hash) = existing.password_hash.as_deref() {
+                    if !verify_password(pw, pw_hash) {
+                        return Err(AppError::unauthorized(
+                            "Incorrect password for the existing account. Use Forgot Password if you do not remember it.",
+                        ));
+                    }
+                } else if existing.google_id.is_some() {
+                    return Err(AppError::unauthorized(
+                        "This email uses Google Sign-In. Click 'Join with Google' below to join this family vault.",
+                    ));
+                } else {
+                    validate_password_strength(pw)?;
+                }
+            } else if existing.password_hash.is_some() {
                 return Err(AppError::unauthorized(
-                    "This email already has a FamDoc account. Please sign in with your password or Google Sign-In instead.",
+                    "This email already has a FamDoc account. Enter your existing account password to rejoin this family vault.",
+                ));
+            } else if existing.google_id.is_some() {
+                return Err(AppError::unauthorized(
+                    "This email uses Google Sign-In. Click 'Join with Google' below to join this family vault.",
                 ));
             }
             if let Some(other) = find_user_by_username(&state.db, &login_in.username).await? {
@@ -874,15 +1122,16 @@ pub async fn family_login(
                     }
                 }
             }
-            let hashed = match provided_password {
-                Some(pw) => Some(hash_password(pw).map_err(AppError::internal)?),
-                None => None,
+            let new_hash = match (existing.password_hash.as_deref(), provided_password) {
+                (Some(existing_hash), Some(_)) => Some(existing_hash.to_string()),
+                (None, Some(pw)) => Some(hash_password(pw).map_err(AppError::internal)?),
+                _ => None,
             };
             match &state.db {
                 DbPool::Sqlite(p) => {
                     sqlx::query("UPDATE users SET username = ?, password_hash = ?, role = 'member' WHERE id = ?")
                         .bind(&login_in.username)
-                        .bind(hashed.as_deref())
+                        .bind(new_hash.as_deref())
                         .bind(existing.id)
                         .execute(p)
                         .await?;
@@ -890,25 +1139,35 @@ pub async fn family_login(
                 DbPool::Postgres(p) => {
                     sqlx::query("UPDATE users SET username = $1, password_hash = $2, role = 'member' WHERE id = $3")
                         .bind(&login_in.username)
-                        .bind(hashed.as_deref())
+                        .bind(new_hash.as_deref())
                         .bind(existing.id as i32)
                         .execute(p)
                         .await?;
                 }
             }
             existing.username = login_in.username.clone();
-            existing.password_hash = hashed;
+            existing.password_hash = new_hash;
             existing.role = "member".to_string();
             existing
         } else {
             let Some(pw) = provided_password else {
+                if existing.google_id.is_some() && existing.password_hash.is_none() {
+                    return Err(AppError::unauthorized(
+                        "This email already has a FamDoc account linked with Google Sign-In. Click 'Join with Google' below to join or sign in.",
+                    ));
+                }
+                if existing.password_hash.is_some() {
+                    return Err(AppError::unauthorized(
+                        "This email already has a FamDoc account protected by a password. Enter your existing account password to join, or sign in instead.",
+                    ));
+                }
                 return Err(AppError::unauthorized(
-                    "This email already has a FamDoc account. Please sign in with your password or Google Sign-In instead.",
+                    "This email already joined a family vault without a password. Use 'Join with Google' (for Gmail) or reset your password via Forgot Password to sign in.",
                 ));
             };
             let Some(pw_hash) = existing.password_hash.as_deref() else {
                 return Err(AppError::unauthorized(
-                    "This email uses Google Sign-In. Please sign in with Google or reset your password first.",
+                    "This email uses Google Sign-In or has no password set yet. Use 'Join with Google' below or reset your password via Forgot Password.",
                 ));
             };
             if !verify_password(pw, pw_hash) {
@@ -916,14 +1175,40 @@ pub async fn family_login(
                     "Incorrect password for the existing account. Use Forgot Password if you do not remember it.",
                 ));
             }
-            if existing.family_id.is_some() {
+            if existing.family_id.as_deref() == Some(matched.id.as_str()) {
+                needs_member_insert = false;
+                existing
+            } else if let Some(old_fid) = existing.family_id.clone() {
+                let moved =
+                    try_move_empty_solo_family(&state.db, existing.id, &old_fid, &matched.id)
+                        .await?;
+                if !moved {
+                    return Err(AppError::bad_request(
+                        "This account already belongs to an active family vault with files or members. Sign in normally to access it.",
+                    ));
+                }
+                needs_member_insert = false;
+                existing.role = "member".to_string();
+                existing.family_id = Some(matched.id.clone());
+                state.caches.invalidate_family(&old_fid);
+                state.caches.invalidate_family(&matched.id);
+                existing
+            } else {
                 return Err(AppError::bad_request(
                     "This account is already associated with a family group.",
                 ));
             }
-            existing
         }
     } else {
+        let current_members = family_member_count(&state.db, &matched.id).await?;
+        if current_members >= matched.max_members {
+            return Err(AppError::forbidden(
+                "This family is full. Contact your family admin.",
+            ));
+        }
+        if let Some(pw) = provided_password {
+            validate_password_strength(pw)?;
+        }
         if let Some(other) = find_user_by_username(&state.db, &login_in.username).await? {
             if other.role == "member" && is_orphaned_member(&state.db, &other).await? {
                 delete_user_row(&state.db, other.id).await?;
@@ -948,13 +1233,16 @@ pub async fn family_login(
         .await?
     };
 
-    insert_family_member(&state.db, &matched.id, user.id, "member").await?;
+    if needs_member_insert {
+        insert_family_member(&state.db, &matched.id, user.id, "member").await?;
+        state.caches.invalidate_family(&matched.id);
+    }
     state
         .rate_limiter
         .reset_key(&format!("auth_login:{ip}"))
         .await;
     let client_type = detect_client_type(&headers);
-    let token_res = issue_and_persist_session(&state, &user, client_type).await?;
+    let token_res = issue_and_persist_session(&state, &user, client_type, &headers).await?;
     Ok(Json(token_res))
 }
 
@@ -983,7 +1271,7 @@ pub async fn forgot_password_request(
         "message": "If the email is registered, a password reset OTP has been sent."
     });
 
-    if find_user_by_email(&state.db, &email, false)
+    if find_user_by_email(&state.db, &email, true)
         .await?
         .is_none()
     {
@@ -1167,13 +1455,13 @@ pub async fn forgot_password_reset(
         ));
     }
 
-    let user = find_user_by_email(&state.db, &email, false)
+    let user = find_user_by_email(&state.db, &email, true)
         .await?
         .ok_or_else(|| AppError::not_found("User account not found."))?;
     let new_hash = hash_password(&body.new_password).map_err(AppError::internal)?;
 
-    // Security fix: explicitly revoke BOTH web and mobile session JTIs into revoked_tokens
-    // (otherwise NULLing current_token_jti alone leaves old JWTs valid!)
+    // Security fix: revoke ALL persistent sessions + legacy web/mobile JTIs into revoked_tokens
+    let _ = revoke_all_user_sessions(&state.db, user.id).await;
     for jti in [
         user.current_token_jti.as_deref(),
         user.mobile_token_jti.as_deref(),
@@ -1293,6 +1581,7 @@ pub async fn update_profile(
                     .await?;
             }
         }
+        user.password_hash = Some(hashed);
     }
 
     Ok(Json(UserResponse::from(user)))
@@ -1304,6 +1593,9 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppRes
         if let Ok(claims) =
             crate::crypto::decode_token(&tok, &state.config.jwt_secret, &state.config.jwt_algorithm)
         {
+            if let Some(ref sid) = claims.sid {
+                let _ = revoke_user_session(&state.db, sid, user.id).await;
+            }
             if let Some(jti) = claims.jti {
                 match &state.db {
                     DbPool::Sqlite(p) => {

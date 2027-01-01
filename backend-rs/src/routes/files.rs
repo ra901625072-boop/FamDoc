@@ -361,23 +361,24 @@ pub async fn upload_file(
         ));
     }
 
-    // Check family quota BEFORE cloud upload / VirusTotal scan
-    let used_bytes = family_used_bytes(&state.db, family_id).await?;
-    let mut effective_quota = family.storage_quota_bytes;
-    if family.storage_provider.as_deref() == Some("google") {
-        let active_accts = list_storage_accounts(&state.db, family_id, true).await?;
-        let acct_total: i64 = active_accts
-            .iter()
-            .filter_map(|a| a.cached_quota_total)
-            .sum();
-        if acct_total > 0 {
-            effective_quota = acct_total;
+    // Check family available storage quota BEFORE cloud upload / VirusTotal scan
+    let active_accts = list_storage_accounts(&state.db, family_id, true).await?;
+    let summary =
+        crate::db::repo::compute_family_storage_summary(&state.db, &family, &active_accts).await?;
+    if !summary.has_unlimited_account
+        && summary.effective_capacity_bytes > 0
+        && summary.famdoc_used_bytes + (file_size as i64) > summary.effective_capacity_bytes
+    {
+        if summary.uses_pooled_drives {
+            return Err(AppError::bad_request(format!(
+                "Not enough available Google Drive space. {} available across your connected drives (file is {}).",
+                format_bytes(summary.available_bytes),
+                format_bytes(file_size as i64)
+            )));
         }
-    }
-    if effective_quota > 0 && used_bytes + (file_size as i64) > effective_quota {
         return Err(AppError::bad_request(format!(
             "Storage quota exceeded. Your family is allowed up to {} of total vault storage.",
-            format_bytes(effective_quota)
+            format_bytes(summary.effective_capacity_bytes)
         )));
     }
 

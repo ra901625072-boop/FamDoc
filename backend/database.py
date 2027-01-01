@@ -1,28 +1,54 @@
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
-from config import DATABASE_URL
+from config import (
+    DATABASE_URL,
+    DATABASE_URL_UNPOOLED,
+    BACKUP_DATABASE_URL,
+    BACKUP_DATABASE_URL_UNPOOLED,
+    HA_ENABLED,
+    HA_FAILOVER_THRESHOLD,
+    HA_FAILBACK_THRESHOLD,
+    HA_RECOVERY_PROBE_SECONDS,
+    BACKUP_INTERVAL_MINUTES,
+    CHECKSUM_INTERVAL_HOURS,
+)
+from db_ha import DBHACoordinator, build_pg_engine, install_ha_schema, is_connectivity_error
 
-# Create database engine
-# check_same_thread: False is needed only for SQLite to allow multiple threads
-if DATABASE_URL.startswith("sqlite"):
-    connect_args = {"check_same_thread": False}
-    engine = create_engine(
-        DATABASE_URL,
-        connect_args=connect_args
+
+def _create_db_engine(url: str, *, is_migration: bool = False):
+    # check_same_thread: False is needed only for SQLite to allow multiple threads
+    if url.startswith("sqlite"):
+        return create_engine(url, connect_args={"check_same_thread": False})
+    return build_pg_engine(url, is_migration=is_migration, connect_timeout=15)
+
+
+# Runtime engine (uses pooled DATABASE_URL on Neon)
+engine = _create_db_engine(DATABASE_URL)
+
+# Migration / DDL engine (uses direct DATABASE_URL_UNPOOLED on Neon)
+migration_engine = (
+    engine
+    if DATABASE_URL.startswith("sqlite") or DATABASE_URL_UNPOOLED == DATABASE_URL
+    else _create_db_engine(DATABASE_URL_UNPOOLED, is_migration=True)
+)
+
+# Optional backup / failover database (Supabase PostgreSQL)
+_backup_configured = bool(
+    HA_ENABLED
+    and BACKUP_DATABASE_URL
+    and not DATABASE_URL.startswith("sqlite")
+    and BACKUP_DATABASE_URL != DATABASE_URL
+)
+backup_engine = _create_db_engine(BACKUP_DATABASE_URL) if _backup_configured else None
+backup_migration_engine = (
+    (
+        backup_engine
+        if BACKUP_DATABASE_URL_UNPOOLED == BACKUP_DATABASE_URL
+        else _create_db_engine(BACKUP_DATABASE_URL_UNPOOLED, is_migration=True)
     )
-else:
-    connect_args = {}
-    if "sslmode" not in DATABASE_URL and ("supabase.co" in DATABASE_URL or "supabase.com" in DATABASE_URL or "pooler" in DATABASE_URL):
-        connect_args["sslmode"] = "require"
-    engine = create_engine(
-        DATABASE_URL,
-        connect_args=connect_args,
-        pool_size=5,
-        max_overflow=5,
-        pool_timeout=30,
-        pool_recycle=1800,
-        pool_pre_ping=True
-    )
+    if _backup_configured
+    else None
+)
 
 # Enable foreign key support and optimize performance for SQLite
 if DATABASE_URL.startswith("sqlite"):
@@ -39,28 +65,83 @@ if DATABASE_URL.startswith("sqlite"):
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+ha_coordinator = DBHACoordinator(
+    primary_engine=engine,
+    primary_migration_engine=migration_engine,
+    primary_session_factory=SessionLocal,
+    backup_engine=backup_engine,
+    backup_migration_engine=backup_migration_engine,
+    ha_enabled=_backup_configured,
+    failover_threshold=HA_FAILOVER_THRESHOLD,
+    failback_threshold=HA_FAILBACK_THRESHOLD,
+    recovery_probe_seconds=HA_RECOVERY_PROBE_SECONDS,
+    backup_interval_minutes=BACKUP_INTERVAL_MINUTES,
+    checksum_interval_hours=CHECKSUM_INTERVAL_HOURS,
+)
+
+
+def get_session():
+    """Return a SQLAlchemy Session bound to the currently active database (Neon or failover Supabase)."""
+    return ha_coordinator.create_session()
+
+
 def get_db():
-    db = SessionLocal()
+    db = get_session()
     try:
         yield db
+        ha_coordinator.report_primary_success()
+    except Exception as exc:
+        if is_connectivity_error(exc):
+            ha_coordinator.report_primary_error(exc)
+        raise
     finally:
         db.close()
+
+
+def init_ha_on_startup():
+    """Initialize HA schema, triggers, and strided sequences on reachable DBs and pick boot mode."""
+    if not ha_coordinator.ha_enabled:
+        return ha_coordinator.mode
+    from logging_config import logger
+
+    # Initialize HA objects on Neon primary if reachable
+    if ha_coordinator.ping_engine(migration_engine):
+        try:
+            Base.metadata.create_all(bind=migration_engine)
+            run_migrations()
+            install_ha_schema(migration_engine, "neon")
+        except Exception as exc:
+            logger.error(f"HA startup schema check warning (neon): {exc}")
+    else:
+        logger.warning("HA startup: Neon unreachable; skipping Neon schema init for now.")
+
+    # Initialize HA objects on Supabase backup if reachable
+    if backup_migration_engine is not None and ha_coordinator.ping_engine(backup_migration_engine):
+        try:
+            Base.metadata.create_all(bind=backup_migration_engine)
+            install_ha_schema(backup_migration_engine, "supabase")
+        except Exception as exc:
+            logger.error(f"HA startup schema check warning (supabase): {exc}")
+    else:
+        logger.warning("HA startup: Supabase backup unreachable; running degraded on primary.")
+
+    return ha_coordinator.select_boot_mode()
 
 def execute_migration_statement(sql_statement):
     import time
     from logging_config import logger
     from sqlalchemy import text
-    dialect = engine.dialect.name
+    dialect = migration_engine.dialect.name
     if dialect != "postgresql":
-        with engine.begin() as conn:
+        with migration_engine.begin() as conn:
             conn.execute(text(sql_statement))
         return
 
-    # Retry loop to acquire lock with graceful backoff
+    # Retry loop to acquire lock with graceful backoff (SET LOCAL avoids leaking session state on poolers)
     for attempt in range(1, 4):
         try:
-            with engine.begin() as conn:
-                conn.execute(text("SET lock_timeout = '3s'"))
+            with migration_engine.begin() as conn:
+                conn.execute(text("SET LOCAL lock_timeout = '3s'"))
                 conn.execute(text(sql_statement))
             return # Success!
         except Exception as e:
@@ -75,8 +156,8 @@ def execute_migration_statement(sql_statement):
     # Final attempt: execute in blocking mode to guarantee success
     logger.warning(f"All lock-retries failed for: {sql_statement}. Executing in blocking mode...")
     try:
-        with engine.begin() as conn:
-            conn.execute(text("SET lock_timeout = 0"))
+        with migration_engine.begin() as conn:
+            conn.execute(text("SET LOCAL lock_timeout = 0"))
             conn.execute(text(sql_statement))
     except Exception as final_err:
         logger.error(f"Migration statement failed in blocking mode: {sql_statement}. Error: {final_err}")
@@ -86,9 +167,9 @@ def execute_migration_statement(sql_statement):
 def run_migrations():
     from sqlalchemy import inspect, text
     from logging_config import logger
-    inspector = inspect(engine)
+    inspector = inspect(migration_engine)
     table_names = inspector.get_table_names()
-    dialect_name = engine.dialect.name
+    dialect_name = migration_engine.dialect.name
     
     # Dialect-specific types
     datetime_type = "TIMESTAMP" if dialect_name == "postgresql" else "DATETIME"
@@ -146,7 +227,7 @@ def run_migrations():
             except Exception as e:
                 logger.error(f"Migration error (folders account_folder_ids): {str(e)}")
         # Data migration for folders
-        with engine.begin() as conn:
+        with migration_engine.begin() as conn:
             try:
                 conn.execute(text("UPDATE folders SET google_drive_folder_id = cloud_folder_id WHERE google_drive_folder_id IS NULL AND cloud_folder_id IS NOT NULL AND id IN (SELECT f.id FROM folders f JOIN families fam ON f.family_id = fam.id WHERE fam.storage_provider = 'google')"))
             except Exception as e:
@@ -261,7 +342,7 @@ def run_migrations():
                 logger.error(f"Migration error (files backup_status): {str(e)}")
 
         # Run data migration to populate local_file_id and cloud_file_id
-        with engine.begin() as conn:
+        with migration_engine.begin() as conn:
             try:
                 # Migrate local files
                 conn.execute(text("UPDATE files SET local_file_id = file_id WHERE (storage_provider = 'local' OR storage_provider IS NULL) AND local_file_id IS NULL"))
@@ -272,7 +353,7 @@ def run_migrations():
                 logger.error(f"Migration error during files column data migration: {str(e)}")
 
         # Dual-storage specific data migration
-        with engine.begin() as conn:
+        with migration_engine.begin() as conn:
             try:
                 conn.execute(text("UPDATE files SET google_drive_file_id = cloud_file_id WHERE google_drive_file_id IS NULL AND storage_provider = 'google' AND cloud_file_id IS NOT NULL"))
             except Exception as e:

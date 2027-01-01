@@ -1,6 +1,6 @@
 use crate::db::repo::{
-    family_used_bytes, get_family_by_id, get_shared_file_ids, list_storage_accounts, map_file_pg,
-    map_file_sq, pg_dt, pg_i64, pg_opt_i64, serialize_file_value, sq_dt,
+    compute_family_storage_summary, get_family_by_id, get_shared_file_ids, list_storage_accounts,
+    map_file_pg, map_file_sq, pg_dt, pg_i64, pg_opt_i64, serialize_file_value, sq_dt,
 };
 use crate::db::DbPool;
 use crate::error::AppResult;
@@ -85,7 +85,6 @@ pub async fn get_dashboard_stats(
         }
     };
 
-    let total_size_bytes = family_used_bytes(&state.db, family_id).await?;
     let family = get_family_by_id(&state.db, family_id).await?;
     let storage_provider = family
         .as_ref()
@@ -93,20 +92,31 @@ pub async fn get_dashboard_stats(
         .unwrap_or("none")
         .to_string();
 
-    let mut storage_quota_bytes = family
-        .as_ref()
-        .map(|f| f.storage_quota_bytes)
-        .unwrap_or(524_288_000);
-    if family.is_some() {
+    let (
+        total_size_bytes,
+        storage_quota_bytes,
+        storage_available_bytes,
+        storage_raw_capacity_bytes,
+        storage_drive_used_bytes,
+        storage_other_used_bytes,
+        storage_has_unlimited,
+        storage_uses_pooled_drives,
+    ) = if let Some(ref fam) = family {
         let active_accts = list_storage_accounts(&state.db, family_id, true).await?;
-        let acct_total: i64 = active_accts
-            .iter()
-            .filter_map(|a| a.cached_quota_total)
-            .sum();
-        if acct_total > 0 {
-            storage_quota_bytes = acct_total;
-        }
-    }
+        let s = compute_family_storage_summary(&state.db, fam, &active_accts).await?;
+        (
+            s.famdoc_used_bytes,
+            s.effective_capacity_bytes,
+            s.available_bytes,
+            s.raw_capacity_bytes,
+            s.drive_used_bytes,
+            s.other_used_bytes,
+            s.has_unlimited_account,
+            s.uses_pooled_drives,
+        )
+    } else {
+        (0, 524_288_000, 524_288_000, 524_288_000, 0, 0, false, false)
+    };
 
     let shared_ids = get_shared_file_ids(&state.db, family_id).await?;
     let recent_uploads_raw: Vec<Value> = match &state.db {
@@ -248,6 +258,12 @@ pub async fn get_dashboard_stats(
         "recent_uploads": recent_uploads_raw,
         "recent_activity": recent_activity,
         "storage_quota_bytes": storage_quota_bytes,
+        "storage_available_bytes": storage_available_bytes,
+        "storage_raw_capacity_bytes": storage_raw_capacity_bytes,
+        "storage_drive_used_bytes": storage_drive_used_bytes,
+        "storage_other_used_bytes": storage_other_used_bytes,
+        "storage_has_unlimited": storage_has_unlimited,
+        "storage_uses_pooled_drives": storage_uses_pooled_drives,
         "storage_breakdown": breakdown,
     });
 

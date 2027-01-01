@@ -350,6 +350,197 @@ pub async fn is_token_revoked(pool: &DbPool, jti: &str) -> Result<bool, sqlx::Er
     }
 }
 
+pub async fn create_user_session(
+    pool: &DbPool,
+    session_id: &str,
+    user_id: i64,
+    client_type: &str,
+    token_jti: &str,
+    user_agent: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let now = Utc::now();
+    let ua_trimmed: Option<String> = user_agent
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(255).collect());
+    match pool {
+        DbPool::Sqlite(p) => {
+            sqlx::query(
+                "INSERT INTO user_sessions (session_id, user_id, client_type, token_jti, user_agent, created_at, last_seen_at, revoked_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+            )
+            .bind(session_id)
+            .bind(user_id)
+            .bind(client_type)
+            .bind(token_jti)
+            .bind(ua_trimmed.as_deref())
+            .bind(now)
+            .bind(now)
+            .execute(p)
+            .await?;
+        }
+        DbPool::Postgres(p) => {
+            sqlx::query(
+                "INSERT INTO user_sessions (session_id, user_id, client_type, token_jti, user_agent, created_at, last_seen_at, revoked_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, NULL)",
+            )
+            .bind(session_id)
+            .bind(user_id as i32)
+            .bind(client_type)
+            .bind(token_jti)
+            .bind(ua_trimmed.as_deref())
+            .bind(now)
+            .bind(now)
+            .execute(p)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Checks whether a server-side session exists, belongs to `user_id`, and has not been revoked.
+/// Touches `last_seen_at` only if older than 5 minutes to avoid unnecessary writes.
+pub async fn is_session_active(
+    pool: &DbPool,
+    session_id: &str,
+    user_id: i64,
+) -> Result<bool, sqlx::Error> {
+    let now = Utc::now();
+    match pool {
+        DbPool::Sqlite(p) => {
+            let row = sqlx::query(
+                "SELECT last_seen_at, revoked_at FROM user_sessions WHERE session_id = ? AND user_id = ?",
+            )
+            .bind(session_id)
+            .bind(user_id)
+            .fetch_optional(p)
+            .await?;
+            let Some(r) = row else {
+                return Ok(false);
+            };
+            if sq_opt_dt(&r, "revoked_at").is_some() {
+                return Ok(false);
+            }
+            let last_seen = sq_dt(&r, "last_seen_at");
+            if (now - last_seen).num_seconds() >= 300 {
+                let _ = sqlx::query("UPDATE user_sessions SET last_seen_at = ? WHERE session_id = ?")
+                    .bind(now)
+                    .bind(session_id)
+                    .execute(p)
+                    .await;
+            }
+            Ok(true)
+        }
+        DbPool::Postgres(p) => {
+            let row = sqlx::query(
+                "SELECT last_seen_at, revoked_at FROM user_sessions WHERE session_id = $1 AND user_id = $2",
+            )
+            .bind(session_id)
+            .bind(user_id as i32)
+            .fetch_optional(p)
+            .await?;
+            let Some(r) = row else {
+                return Ok(false);
+            };
+            if pg_opt_dt(&r, "revoked_at").is_some() {
+                return Ok(false);
+            }
+            let last_seen = pg_dt(&r, "last_seen_at");
+            if (now - last_seen).num_seconds() >= 300 {
+                let _ = sqlx::query("UPDATE user_sessions SET last_seen_at = $1 WHERE session_id = $2")
+                    .bind(now)
+                    .bind(session_id)
+                    .execute(p)
+                    .await;
+            }
+            Ok(true)
+        }
+    }
+}
+
+pub async fn revoke_user_session(
+    pool: &DbPool,
+    session_id: &str,
+    user_id: i64,
+) -> Result<(), sqlx::Error> {
+    let now = Utc::now();
+    match pool {
+        DbPool::Sqlite(p) => {
+            sqlx::query(
+                "UPDATE user_sessions SET revoked_at = ? WHERE session_id = ? AND user_id = ? AND revoked_at IS NULL",
+            )
+            .bind(now)
+            .bind(session_id)
+            .bind(user_id)
+            .execute(p)
+            .await?;
+        }
+        DbPool::Postgres(p) => {
+            sqlx::query(
+                "UPDATE user_sessions SET revoked_at = $1 WHERE session_id = $2 AND user_id = $3 AND revoked_at IS NULL",
+            )
+            .bind(now)
+            .bind(session_id)
+            .bind(user_id as i32)
+            .execute(p)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Revokes all active sessions for a user (used on password reset and member removal).
+pub async fn revoke_all_user_sessions(pool: &DbPool, user_id: i64) -> Result<(), sqlx::Error> {
+    let now = Utc::now();
+    match pool {
+        DbPool::Sqlite(p) => {
+            let jtis: Vec<String> = sqlx::query_scalar(
+                "SELECT token_jti FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL AND token_jti IS NOT NULL",
+            )
+            .bind(user_id)
+            .fetch_all(p)
+            .await?;
+            for jti in jtis {
+                let _ = sqlx::query("INSERT OR IGNORE INTO revoked_tokens (jti) VALUES (?)")
+                    .bind(jti)
+                    .execute(p)
+                    .await;
+            }
+            sqlx::query(
+                "UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+            )
+            .bind(now)
+            .bind(user_id)
+            .execute(p)
+            .await?;
+        }
+        DbPool::Postgres(p) => {
+            let jtis: Vec<String> = sqlx::query_scalar(
+                "SELECT token_jti FROM user_sessions WHERE user_id = $1 AND revoked_at IS NULL AND token_jti IS NOT NULL",
+            )
+            .bind(user_id as i32)
+            .fetch_all(p)
+            .await?;
+            for jti in jtis {
+                let _ = sqlx::query(
+                    "INSERT INTO revoked_tokens (jti) VALUES ($1) ON CONFLICT (jti) DO NOTHING",
+                )
+                .bind(jti)
+                .execute(p)
+                .await;
+            }
+            sqlx::query(
+                "UPDATE user_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL",
+            )
+            .bind(now)
+            .bind(user_id as i32)
+            .execute(p)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn get_family_by_id(
     pool: &DbPool,
     family_id: &str,
@@ -542,6 +733,176 @@ pub async fn family_used_bytes(pool: &DbPool, family_id: &str) -> Result<i64, sq
             .await?;
             Ok(row.try_get::<i64, _>("total").unwrap_or(0))
         }
+    }
+}
+
+pub async fn famdoc_used_by_account(
+    pool: &DbPool,
+    family_id: &str,
+) -> Result<std::collections::HashMap<i64, i64>, sqlx::Error> {
+    let mut map = std::collections::HashMap::new();
+    match pool {
+        DbPool::Sqlite(p) => {
+            let rows = sqlx::query(
+                "SELECT storage_account_id, COALESCE(SUM(size_bytes), 0) AS total
+                 FROM files
+                 WHERE family_id = ? AND deleted_at IS NULL AND storage_account_id IS NOT NULL
+                 GROUP BY storage_account_id",
+            )
+            .bind(family_id)
+            .fetch_all(p)
+            .await?;
+            for r in rows {
+                let aid: i64 = r.try_get("storage_account_id").unwrap_or(0);
+                let total: i64 = r.try_get("total").unwrap_or(0);
+                if aid > 0 {
+                    map.insert(aid, total.max(0));
+                }
+            }
+        }
+        DbPool::Postgres(p) => {
+            let rows = sqlx::query(
+                "SELECT storage_account_id, CAST(COALESCE(SUM(size_bytes), 0) AS BIGINT) AS total
+                 FROM files
+                 WHERE family_id = $1 AND deleted_at IS NULL AND storage_account_id IS NOT NULL
+                 GROUP BY storage_account_id",
+            )
+            .bind(family_id)
+            .fetch_all(p)
+            .await?;
+            for r in rows {
+                let aid = pg_i64(&r, "storage_account_id");
+                let total: i64 = r.try_get("total").unwrap_or(0);
+                if aid > 0 {
+                    map.insert(aid, total.max(0));
+                }
+            }
+        }
+    }
+    Ok(map)
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AccountQuotaBreakdown {
+    pub raw_capacity_bytes: Option<i64>,
+    pub drive_used_bytes: i64,
+    pub famdoc_used_bytes: i64,
+    pub other_used_bytes: i64,
+    pub available_bytes: Option<i64>,
+    pub effective_capacity_bytes: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FamilyStorageSummary {
+    pub famdoc_used_bytes: i64,
+    pub raw_capacity_bytes: i64,
+    pub drive_used_bytes: i64,
+    pub other_used_bytes: i64,
+    pub available_bytes: i64,
+    pub effective_capacity_bytes: i64,
+    pub has_unlimited_account: bool,
+    pub uses_pooled_drives: bool,
+    pub by_account: std::collections::HashMap<i64, AccountQuotaBreakdown>,
+}
+
+/// Computes available-space-based FamDoc storage pool metrics across all accounts.
+///
+/// For each active Google Drive account with a finite quota limit:
+///   `available = max(0, quota_total - quota_used)`
+///   `other_used = max(0, quota_used - famdoc_used_on_account)`
+///   `effective_capacity = available + famdoc_used_on_account`
+///
+/// For the family pool (when pooling is active and at least one finite Drive exists):
+///   `available_bytes = sum(available across active finite accounts)`
+///   `effective_capacity_bytes = available_bytes + famdoc_used_bytes`
+pub async fn compute_family_storage_summary(
+    pool: &DbPool,
+    family: &FamilyRow,
+    all_accounts: &[StorageAccountRow],
+) -> Result<FamilyStorageSummary, sqlx::Error> {
+    let famdoc_used_bytes = family_used_bytes(pool, &family.id).await?.max(0);
+    let per_acct_famdoc = famdoc_used_by_account(pool, &family.id).await?;
+
+    let mut by_account = std::collections::HashMap::with_capacity(all_accounts.len());
+    let mut finite_active_count = 0usize;
+    let mut raw_capacity_sum = 0i64;
+    let mut drive_used_sum = 0i64;
+    let mut other_used_sum = 0i64;
+    let mut available_sum = 0i64;
+    let mut has_unlimited_account = false;
+
+    for acct in all_accounts {
+        let famdoc_used = per_acct_famdoc.get(&acct.id).copied().unwrap_or(0).max(0);
+        let drive_used = acct.cached_quota_used.unwrap_or(0).max(0);
+        let other_used = (drive_used - famdoc_used).max(0);
+
+        let breakdown = if let Some(limit) = acct.cached_quota_total.filter(|&l| l > 0) {
+            let avail = (limit - drive_used).max(0);
+            if acct.status == "active" {
+                finite_active_count += 1;
+                raw_capacity_sum = raw_capacity_sum.saturating_add(limit);
+                drive_used_sum = drive_used_sum.saturating_add(drive_used);
+                other_used_sum = other_used_sum.saturating_add(other_used);
+                available_sum = available_sum.saturating_add(avail);
+            }
+            AccountQuotaBreakdown {
+                raw_capacity_bytes: Some(limit),
+                drive_used_bytes: drive_used,
+                famdoc_used_bytes: famdoc_used,
+                other_used_bytes: other_used,
+                available_bytes: Some(avail),
+                effective_capacity_bytes: Some(avail.saturating_add(famdoc_used)),
+            }
+        } else {
+            if acct.status == "active"
+                && acct.cached_quota_total.is_none()
+                && acct.quota_checked_at.is_some()
+            {
+                has_unlimited_account = true;
+            }
+            AccountQuotaBreakdown {
+                raw_capacity_bytes: None,
+                drive_used_bytes: drive_used,
+                famdoc_used_bytes: famdoc_used,
+                other_used_bytes: other_used,
+                available_bytes: None,
+                effective_capacity_bytes: None,
+            }
+        };
+
+        by_account.insert(acct.id, breakdown);
+    }
+
+    let uses_pooled_drives =
+        family.storage_provider.as_deref() != Some("local") && finite_active_count > 0;
+
+    if uses_pooled_drives {
+        Ok(FamilyStorageSummary {
+            famdoc_used_bytes,
+            raw_capacity_bytes: raw_capacity_sum,
+            drive_used_bytes: drive_used_sum,
+            other_used_bytes: other_used_sum,
+            available_bytes: available_sum,
+            effective_capacity_bytes: available_sum.saturating_add(famdoc_used_bytes),
+            has_unlimited_account,
+            uses_pooled_drives: true,
+            by_account,
+        })
+    } else {
+        let fallback = family.storage_quota_bytes.max(0);
+        let avail = (fallback - famdoc_used_bytes).max(0);
+        Ok(FamilyStorageSummary {
+            famdoc_used_bytes,
+            raw_capacity_bytes: fallback,
+            drive_used_bytes: famdoc_used_bytes,
+            other_used_bytes: 0,
+            available_bytes: avail,
+            effective_capacity_bytes: fallback,
+            has_unlimited_account: family.storage_provider.as_deref() != Some("local")
+                && has_unlimited_account,
+            uses_pooled_drives: false,
+            by_account,
+        })
     }
 }
 

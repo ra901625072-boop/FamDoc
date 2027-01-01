@@ -49,10 +49,14 @@ pub struct UserResponse {
     pub role: String,
     pub created_at: DateTime<Utc>,
     pub family_id: Option<String>,
+    pub has_password: bool,
+    pub has_google: bool,
 }
 
 impl From<UserRow> for UserResponse {
     fn from(u: UserRow) -> Self {
+        let has_password = u.password_hash.is_some();
+        let has_google = u.google_id.is_some();
         Self {
             id: u.id,
             username: u.username,
@@ -60,6 +64,8 @@ impl From<UserRow> for UserResponse {
             role: u.role,
             created_at: u.created_at,
             family_id: u.family_id,
+            has_password,
+            has_google,
         }
     }
 }

@@ -33,6 +33,7 @@ pub const TABLE_ORDER: &[(&str, &str)] = &[
     ("audit_logs", "id"),
     ("shared_links", "id"),
     ("revoked_tokens", "jti"),
+    ("user_sessions", "session_id"),
     ("password_reset_otps", "id"),
 ];
 

@@ -1,6 +1,7 @@
 use crate::crypto::{hash_family_secret_code_lookup, hash_password};
 use crate::db::repo::{
-    get_user_by_id, list_storage_accounts, map_family_pg, map_family_sq, pg_dt, pg_i64, sq_dt,
+    compute_family_storage_summary, get_family_by_id, get_user_by_id, list_storage_accounts,
+    map_family_pg, map_family_sq, pg_dt, pg_i64, revoke_all_user_sessions, sq_dt,
 };
 use crate::db::DbPool;
 use crate::error::{AppError, AppResult};
@@ -16,8 +17,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 use std::collections::HashMap;
-
-const DEFAULT_15_GB: i64 = 15 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 pub struct FamilySetup {
@@ -216,7 +215,16 @@ pub async fn get_members(
     };
 
     let accounts = list_storage_accounts(&state.db, family_id, true).await?;
-    let mut storage_map: HashMap<i64, (i64, Option<String>)> = HashMap::new();
+    let fam_opt = get_family_by_id(&state.db, family_id).await?;
+    let summary_map = if let Some(ref fam) = fam_opt {
+        compute_family_storage_summary(&state.db, fam, &accounts)
+            .await?
+            .by_account
+    } else {
+        HashMap::new()
+    };
+    // (effective_cap, available, famdoc_used, raw_total, is_unlimited, acct_email)
+    let mut storage_map: HashMap<i64, (i64, i64, i64, i64, bool, Option<String>)> = HashMap::new();
     for acct in accounts {
         let mut uid = acct.user_id;
         if uid.is_none() {
@@ -246,10 +254,20 @@ pub async fn get_members(
             }
         }
         if let Some(u) = uid {
-            let entry = storage_map.entry(u).or_insert((0, None));
-            entry.0 += acct.cached_quota_total.unwrap_or(DEFAULT_15_GB);
+            let entry = storage_map.entry(u).or_insert((0, 0, 0, 0, false, None));
+            if let Some(bd) = summary_map.get(&acct.id) {
+                entry.0 = entry
+                    .0
+                    .saturating_add(bd.effective_capacity_bytes.unwrap_or(0));
+                entry.1 = entry.1.saturating_add(bd.available_bytes.unwrap_or(0));
+                entry.2 = entry.2.saturating_add(bd.famdoc_used_bytes);
+                entry.3 = entry.3.saturating_add(bd.raw_capacity_bytes.unwrap_or(0));
+                if bd.raw_capacity_bytes.is_none() && acct.quota_checked_at.is_some() {
+                    entry.4 = true;
+                }
+            }
             if acct.email.is_some() {
-                entry.1 = acct.email;
+                entry.5 = acct.email;
             }
         }
     }
@@ -257,10 +275,13 @@ pub async fn get_members(
     let list: Vec<Value> = members
         .into_iter()
         .map(|(id, fid, uid, role, joined_at, username, email)| {
-            let (connected, cap, acct_email) = match storage_map.get(&uid) {
-                Some((c, em)) => (true, *c, em.clone()),
-                None => (false, 0, None),
-            };
+            let (connected, cap, avail, famdoc_used, raw_total, is_unlim, acct_email) =
+                match storage_map.get(&uid) {
+                    Some((c, av, fu, rt, unlim, em)) => {
+                        (true, *c, *av, *fu, *rt, *unlim, em.clone())
+                    }
+                    None => (false, 0, 0, 0, 0, false, None),
+                };
             json!({
                 "id": id,
                 "family_id": fid,
@@ -270,6 +291,10 @@ pub async fn get_members(
                 "username": username,
                 "email": email,
                 "storage_contributed_bytes": cap,
+                "storage_available_bytes": avail,
+                "storage_famdoc_used_bytes": famdoc_used,
+                "storage_raw_total_bytes": raw_total,
+                "storage_is_unlimited": is_unlim,
                 "storage_connected": connected,
                 "storage_account_email": acct_email,
             })
@@ -388,7 +413,8 @@ pub async fn remove_member(
         }
     }
 
-    // 2. Revoke active web & mobile JTIs
+    // 2. Revoke ALL persistent sessions + legacy web/mobile JTIs
+    let _ = revoke_all_user_sessions(&state.db, target_user_id).await;
     if let Some(ref tu) = target_user {
         for jti in [
             tu.current_token_jti.as_deref(),

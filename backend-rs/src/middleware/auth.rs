@@ -1,14 +1,15 @@
 //! Auth extractors matching `backend/auth.py` exactly:
 //! - `session` vs `file_preview` scope validation
 //! - `revoked_tokens` table check
-//! - Concurrent `web` (`current_token_jti`) vs `mobile` (`mobile_token_jti`) single-session enforcement
+//! - Persistent `user_sessions` validation by `sid` (multi-device; never expires until logout)
+//! - Legacy fallback: concurrent `web` (`current_token_jti`) vs `mobile` (`mobile_token_jti`) when `sid` is absent
 //! - `?token=` query parameter priority on preview/download endpoints
 //! - `file_preview` path `file_id` binding check
 //! - Admin RBAC check (`family_members.role == 'admin'`, allowing unassigned admin for `/family/setup`)
 
 use crate::crypto::decode_token;
 use crate::db::models::UserRow;
-use crate::db::repo::{get_user_by_id, is_token_revoked};
+use crate::db::repo::{get_user_by_id, is_session_active, is_token_revoked};
 use crate::db::DbPool;
 use crate::error::AppError;
 use crate::state::AppState;
@@ -108,16 +109,28 @@ pub async fn authenticate_with_scopes(
         .ok_or_else(AppError::credentials)?;
 
     if scope == "session" {
-        let client_type = claims.client_type.as_deref().unwrap_or("web");
-        if client_type == "mobile" {
-            if let Some(ref active_jti) = user.mobile_token_jti {
+        if let Some(ref sid) = claims.sid {
+            // Persistent multi-device session: valid until explicitly revoked
+            // (logout, password reset, or member removal).
+            if !is_session_active(&state.db, sid, user.id)
+                .await
+                .unwrap_or(false)
+            {
+                return Err(AppError::credentials());
+            }
+        } else {
+            // Legacy JWT without `sid`: preserve backward compatibility
+            let client_type = claims.client_type.as_deref().unwrap_or("web");
+            if client_type == "mobile" {
+                if let Some(ref active_jti) = user.mobile_token_jti {
+                    if claims.jti.as_deref() != Some(active_jti.as_str()) {
+                        return Err(AppError::credentials());
+                    }
+                }
+            } else if let Some(ref active_jti) = user.current_token_jti {
                 if claims.jti.as_deref() != Some(active_jti.as_str()) {
                     return Err(AppError::credentials());
                 }
-            }
-        } else if let Some(ref active_jti) = user.current_token_jti {
-            if claims.jti.as_deref() != Some(active_jti.as_str()) {
-                return Err(AppError::credentials());
             }
         }
     }

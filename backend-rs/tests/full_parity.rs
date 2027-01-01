@@ -139,13 +139,15 @@ async fn register_and_login(
 }
 
 #[tokio::test]
-async fn auth_single_session_web_mobile_and_preview_token_scope() {
+async fn auth_persistent_sessions_multi_device_and_preview_token_scope() {
     let (_dir, state, app) = setup_app("development").await;
     let (user, web_tok_1) =
         register_and_login(&app, "alice_admin", "alice@test.com", "Password123").await;
     let uid = user["id"].as_i64().unwrap();
+    let claims_1 = decode_token(&web_tok_1, &state.config.jwt_secret, "HS256").unwrap();
+    let sid_1 = claims_1.sid.clone().expect("session_id claim must be present");
 
-    // Second web login invalidates web_tok_1
+    // Second web login returns its own distinct session_id and does NOT expire web_tok_1
     let (st, _, web_login_2) = send_json(
         &app,
         "POST",
@@ -156,13 +158,18 @@ async fn auth_single_session_web_mobile_and_preview_token_scope() {
     .await;
     assert_eq!(st, StatusCode::OK);
     let web_tok_2 = web_login_2["access_token"].as_str().unwrap().to_string();
+    let sid_2 = web_login_2["session_id"]
+        .as_str()
+        .expect("session_id field must be returned")
+        .to_string();
+    assert_ne!(sid_1, sid_2);
 
     let (st_old, _, _) = send_json(&app, "GET", "/api/auth/me", Some(&web_tok_1), None).await;
-    assert_eq!(st_old, StatusCode::UNAUTHORIZED);
+    assert_eq!(st_old, StatusCode::OK, "first web session must stay valid until logout");
     let (st_new, _, _) = send_json(&app, "GET", "/api/auth/me", Some(&web_tok_2), None).await;
     assert_eq!(st_new, StatusCode::OK);
 
-    // Concurrent mobile login via x-client-type: mobile does NOT invalidate web_tok_2
+    // Concurrent mobile login via x-client-type: mobile does NOT invalidate web_tok_1 or web_tok_2
     let req_mob = Request::builder()
         .method("POST")
         .uri("/api/auth/login")
@@ -236,7 +243,7 @@ async fn auth_single_session_web_mobile_and_preview_token_scope() {
         StatusCode::OK
     );
 
-    // Logout revokes token in revoked_tokens table
+    // Logout revokes ONLY web_tok_2's session (web_tok_1 and mob_tok stay logged in until they log out)
     assert_eq!(
         send_json(&app, "POST", "/api/auth/logout", Some(&web_tok_2), None)
             .await
@@ -248,6 +255,18 @@ async fn auth_single_session_web_mobile_and_preview_token_scope() {
             .await
             .0,
         StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send_json(&app, "GET", "/api/auth/me", Some(&web_tok_1), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        send_json(&app, "GET", "/api/auth/me", Some(mob_tok), None)
+            .await
+            .0,
+        StatusCode::OK
     );
 }
 
@@ -1110,4 +1129,437 @@ fn algorithms_rate_limit_magic_bytes_range_and_ttl_cache() {
     assert_eq!(cache.len(), 2);
     assert_eq!(cache.get("a"), None);
     assert_eq!(cache.get("c"), Some(3));
+}
+
+#[tokio::test]
+async fn join_vault_auth_matrix_empty_solo_migration_and_case_insensitive_email() {
+    let (_dir, state, app) = setup_app("development").await;
+    let (_, admin_tok) = register_and_login(&app, "vault_owner", "owner@fam.com", "Password123").await;
+    let (_, _, admin_me) = send_json(&app, "GET", "/api/auth/me", Some(&admin_tok), None).await;
+    let target_family_id = admin_me["family_id"].as_str().unwrap().to_string();
+    assert_eq!(admin_me["has_password"], json!(true));
+    assert_eq!(admin_me["has_google"], json!(false));
+
+    let (rst, _, regen) = send_json(
+        &app,
+        "POST",
+        "/api/family/regenerate-code",
+        Some(&admin_tok),
+        Some(json!({ "name": "Owner Vault", "max_members": 10 })),
+    )
+    .await;
+    assert_eq!(rst, StatusCode::OK);
+    let code = regen["secret_code"].as_str().unwrap().to_string();
+
+    // 1. Brand-new email joins without password
+    let (jst, _, jval) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "sangitaben",
+            "email": "sangita@fam.com",
+            "secret_code": code
+        })),
+    )
+    .await;
+    assert_eq!(jst, StatusCode::OK, "passwordless join failed: {jval}");
+    let s_tok = jval["access_token"].as_str().unwrap().to_string();
+    let (_, _, s_me) = send_json(&app, "GET", "/api/auth/me", Some(&s_tok), None).await;
+    assert_eq!(s_me["has_password"], json!(false));
+    assert_eq!(s_me["has_google"], json!(false));
+
+    // 2. Existing passwordless member trying /join again gets accurate passwordless error
+    let (dup_st, _, dup_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "sangitaben",
+            "email": "SANGITA@fam.com",
+            "secret_code": code
+        })),
+    )
+    .await;
+    assert_eq!(dup_st, StatusCode::UNAUTHORIZED);
+    let dup_msg = dup_val["detail"].as_str().unwrap();
+    assert!(
+        dup_msg.contains("without a password"),
+        "expected passwordless guidance, got: {dup_msg}"
+    );
+
+    // 3. Passwordless user can set a password in Profile and log in (case-insensitive)
+    let (pst, _, pval) = send_json(
+        &app,
+        "PUT",
+        "/api/auth/profile",
+        Some(&s_tok),
+        Some(json!({ "password": "NewPassword1" })),
+    )
+    .await;
+    assert_eq!(pst, StatusCode::OK);
+    assert_eq!(pval["has_password"], json!(true));
+    let (lst, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/auth/login",
+        None,
+        Some(json!({ "email": "SANGITA@FAM.COM", "password": "NewPassword1" })),
+    )
+    .await;
+    assert_eq!(lst, StatusCode::OK);
+
+    // 4. Existing Google-only user in an empty solo auto-created vault can migrate via Join with Google
+    let (gst, _, gval) = send_json(
+        &app,
+        "POST",
+        "/api/auth/google/verify",
+        None,
+        Some(json!({ "id_token": "mock_google_solo_g@gmail.com" })),
+    )
+    .await;
+    assert_eq!(gst, StatusCode::OK);
+    let g_tok = gval["access_token"].as_str().unwrap();
+    let (_, _, g_me_before) = send_json(&app, "GET", "/api/auth/me", Some(g_tok), None).await;
+    assert_ne!(
+        g_me_before["family_id"].as_str().unwrap(),
+        target_family_id.as_str()
+    );
+    assert_eq!(g_me_before["has_google"], json!(true));
+    assert_eq!(g_me_before["has_password"], json!(false));
+
+    // Trying passwordless family-login for that Google user points them to Join with Google
+    let (gf_st, _, gf_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "solo_google",
+            "email": "solo_g@gmail.com",
+            "secret_code": code
+        })),
+    )
+    .await;
+    assert_eq!(gf_st, StatusCode::UNAUTHORIZED);
+    assert!(
+        gf_val["detail"].as_str().unwrap().contains("Join with Google"),
+        "unexpected message: {gf_val}"
+    );
+
+    // Join with Google + valid invite_code moves empty solo vault into target family
+    let (gm_st, _, gm_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/google/verify",
+        None,
+        Some(json!({
+            "id_token": "mock_google_solo_g@gmail.com",
+            "invite_code": code
+        })),
+    )
+    .await;
+    assert_eq!(gm_st, StatusCode::OK, "google empty-solo move failed: {gm_val}");
+    let gm_tok = gm_val["access_token"].as_str().unwrap();
+    let (_, _, g_me_after) = send_json(&app, "GET", "/api/auth/me", Some(gm_tok), None).await;
+    assert_eq!(
+        g_me_after["family_id"].as_str().unwrap(),
+        target_family_id.as_str()
+    );
+    assert_eq!(g_me_after["role"], json!("member"));
+
+    // 5. Google user whose vault HAS a folder MUST NOT be moved/deleted
+    let (_, _, gb_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/google/verify",
+        None,
+        Some(json!({ "id_token": "mock_google_busy_g@gmail.com" })),
+    )
+    .await;
+    let gb_tok = gb_val["access_token"].as_str().unwrap();
+    assert_eq!(
+        send_json(
+            &app,
+            "POST",
+            "/api/folders",
+            Some(gb_tok),
+            Some(json!({ "name": "KeepMyData" })),
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    let (gb_fail, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/auth/google/verify",
+        None,
+        Some(json!({
+            "id_token": "mock_google_busy_g@gmail.com",
+            "invite_code": code
+        })),
+    )
+    .await;
+    assert_eq!(gb_fail, StatusCode::BAD_REQUEST);
+
+    // 6. Password user in empty solo vault requires password on /join, then moves on verified password
+    let (_, pw_solo_tok) =
+        register_and_login(&app, "solo_pw", "solo_pw@test.com", "Password123").await;
+    let (_, _, sp_before) = send_json(&app, "GET", "/api/auth/me", Some(&pw_solo_tok), None).await;
+    assert_ne!(sp_before["family_id"].as_str().unwrap(), target_family_id.as_str());
+
+    let (need_pw_st, _, need_pw_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "solo_pw",
+            "email": "SOLO_PW@TEST.COM",
+            "secret_code": code
+        })),
+    )
+    .await;
+    assert_eq!(need_pw_st, StatusCode::UNAUTHORIZED);
+    assert!(need_pw_val["detail"]
+        .as_str()
+        .unwrap()
+        .contains("existing account password"));
+
+    let (moved_pw_st, _, moved_pw_val) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "solo_pw",
+            "email": "SOLO_PW@TEST.COM",
+            "secret_code": code,
+            "password": "Password123"
+        })),
+    )
+    .await;
+    assert_eq!(moved_pw_st, StatusCode::OK, "pw empty-solo move failed: {moved_pw_val}");
+    let mpw_tok = moved_pw_val["access_token"].as_str().unwrap();
+    let (_, _, sp_after) = send_json(&app, "GET", "/api/auth/me", Some(mpw_tok), None).await;
+    assert_eq!(
+        sp_after["family_id"].as_str().unwrap(),
+        target_family_id.as_str()
+    );
+    assert_eq!(sp_after["role"], json!("member"));
+
+    // 7. Orphaned password-protected member requires password to rejoin
+    if let DbPool::Sqlite(ref p) = state.db {
+        let orphan_hash =
+            famdoc_backend::crypto::hash_password("OrphanPass1").expect("hash ok");
+        sqlx::query(
+            "INSERT INTO users (username, email, password_hash, role, created_at)
+             VALUES ('orphan_pw', 'orphan_pw@test.com', ?, 'member', datetime('now'))",
+        )
+        .bind(&orphan_hash)
+        .execute(p)
+        .await
+        .unwrap();
+    }
+    let (orp_no_pw, _, orp_msg) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "orphan_pw",
+            "email": "orphan_pw@test.com",
+            "secret_code": code
+        })),
+    )
+    .await;
+    assert_eq!(orp_no_pw, StatusCode::UNAUTHORIZED);
+    assert!(orp_msg["detail"]
+        .as_str()
+        .unwrap()
+        .contains("existing account password"));
+
+    let (orp_ok, _, _) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "orphan_pw",
+            "email": "orphan_pw@test.com",
+            "secret_code": code,
+            "password": "OrphanPass1"
+        })),
+    )
+    .await;
+    assert_eq!(orp_ok, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn available_drive_storage_pool_matches_two_user_example() {
+    let (_dir, state, app) = setup_app("development").await;
+    let (_, tok_a) = register_and_login(&app, "user_a", "a@pool.com", "Password123").await;
+    let (_, _, me_a) = send_json(&app, "GET", "/api/auth/me", Some(&tok_a), None).await;
+    let fid = me_a["family_id"].as_str().unwrap().to_string();
+    let uid_a = me_a["id"].as_i64().unwrap();
+
+    let (_, _, regen) = send_json(
+        &app,
+        "POST",
+        "/api/family/regenerate-code",
+        Some(&tok_a),
+        Some(json!({ "name": "Pool Vault", "max_members": 10 })),
+    )
+    .await;
+    let code = regen["secret_code"].as_str().unwrap();
+
+    let (_, _, jb) = send_json(
+        &app,
+        "POST",
+        "/api/auth/family-login",
+        None,
+        Some(json!({
+            "username": "user_b",
+            "email": "b@pool.com",
+            "secret_code": code
+        })),
+    )
+    .await;
+    let tok_b = jb["access_token"].as_str().unwrap();
+    let (_, _, me_b) = send_json(&app, "GET", "/api/auth/me", Some(tok_b), None).await;
+    let uid_b = me_b["id"].as_i64().unwrap();
+
+    const GB: i64 = 1024 * 1024 * 1024;
+    let half_gb: i64 = GB / 2;
+
+    // User A: 10 GB raw Drive, 5 GB used total (1 GB FamDoc + 4 GB personal) -> 5 GB free
+    // User B: 10 GB raw Drive, 7 GB used total (0.5 GB FamDoc + 6.5 GB personal) -> 3 GB free
+    if let DbPool::Sqlite(ref p) = state.db {
+        sqlx::query("UPDATE families SET storage_provider = 'google' WHERE id = ?")
+            .bind(&fid)
+            .execute(p)
+            .await
+            .unwrap();
+        let a_id: i64 = sqlx::query_scalar(
+            "INSERT INTO storage_accounts (family_id, provider, email, label, status, priority, user_id, cached_quota_total, cached_quota_used, quota_checked_at, created_at)
+             VALUES (?, 'google', 'a@pool.com', 'Drive A', 'active', 0, ?, ?, ?, datetime('now'), datetime('now'))
+             RETURNING id",
+        )
+        .bind(&fid)
+        .bind(uid_a)
+        .bind(10 * GB)
+        .bind(5 * GB)
+        .fetch_one(p)
+        .await
+        .unwrap();
+        let b_id: i64 = sqlx::query_scalar(
+            "INSERT INTO storage_accounts (family_id, provider, email, label, status, priority, user_id, cached_quota_total, cached_quota_used, quota_checked_at, created_at)
+             VALUES (?, 'google', 'b@pool.com', 'Drive B', 'active', 1, ?, ?, ?, datetime('now'), datetime('now'))
+             RETURNING id",
+        )
+        .bind(&fid)
+        .bind(uid_b)
+        .bind(10 * GB)
+        .bind(7 * GB)
+        .fetch_one(p)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO files (filename, file_type, size_bytes, uploader_id, family_id, storage_provider, storage_account_id, upload_date)
+             VALUES ('a_doc.pdf', 'application/pdf', ?, ?, ?, 'google', ?, datetime('now'))",
+        )
+        .bind(GB)
+        .bind(uid_a)
+        .bind(&fid)
+        .bind(a_id)
+        .execute(p)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO files (filename, file_type, size_bytes, uploader_id, family_id, storage_provider, storage_account_id, upload_date)
+             VALUES ('b_vid.mp4', 'video/mp4', ?, ?, ?, 'google', ?, datetime('now'))",
+        )
+        .bind(half_gb)
+        .bind(uid_b)
+        .bind(&fid)
+        .bind(b_id)
+        .execute(p)
+        .await
+        .unwrap();
+    }
+
+    let (cst, _, cfg) = send_json(&app, "GET", "/api/storage/config", Some(&tok_a), None).await;
+    assert_eq!(cst, StatusCode::OK);
+    let expected_famdoc = GB + half_gb;
+    let expected_avail = 8 * GB;
+    let expected_eff = expected_avail + expected_famdoc; // 9.5 GB (NOT 20 GB!)
+    assert_eq!(cfg["available_bytes"], json!(expected_avail));
+    assert_eq!(cfg["free_bytes"], json!(expected_avail));
+    assert_eq!(cfg["total_used_bytes"], json!(expected_famdoc));
+    assert_eq!(cfg["total_capacity_bytes"], json!(expected_eff));
+    assert_eq!(cfg["raw_capacity_bytes"], json!(20 * GB));
+    assert_eq!(cfg["other_used_bytes"], json!(10 * GB + half_gb));
+
+    let accounts = cfg["accounts"].as_array().unwrap();
+    let acc_a = accounts.iter().find(|a| a["label"] == "Drive A").unwrap();
+    assert_eq!(acc_a["available_bytes"], json!(5 * GB));
+    assert_eq!(acc_a["famdoc_used_bytes"], json!(GB));
+    assert_eq!(acc_a["other_used_bytes"], json!(4 * GB));
+    assert_eq!(acc_a["effective_capacity_bytes"], json!(6 * GB));
+
+    let acc_b = accounts.iter().find(|a| a["label"] == "Drive B").unwrap();
+    assert_eq!(acc_b["available_bytes"], json!(3 * GB));
+    assert_eq!(acc_b["famdoc_used_bytes"], json!(half_gb));
+    assert_eq!(acc_b["other_used_bytes"], json!(6 * GB + half_gb));
+    assert_eq!(acc_b["effective_capacity_bytes"], json!(3 * GB + half_gb));
+
+    let (dst, _, dash) = send_json(&app, "GET", "/api/dashboard/stats", Some(&tok_a), None).await;
+    assert_eq!(dst, StatusCode::OK);
+    assert_eq!(dash["total_size_bytes"], json!(expected_famdoc));
+    assert_eq!(dash["storage_available_bytes"], json!(expected_avail));
+    assert_eq!(dash["storage_quota_bytes"], json!(expected_eff));
+    assert_eq!(dash["storage_raw_capacity_bytes"], json!(20 * GB));
+    assert_eq!(dash["storage_other_used_bytes"], json!(10 * GB + half_gb));
+
+    let (mst, _, members) = send_json(&app, "GET", "/api/family/members", Some(&tok_a), None).await;
+    assert_eq!(mst, StatusCode::OK);
+    let arr = members.as_array().unwrap();
+    let m_a = arr.iter().find(|m| m["username"] == "user_a").unwrap();
+    assert_eq!(m_a["storage_available_bytes"], json!(5 * GB));
+    assert_eq!(m_a["storage_contributed_bytes"], json!(6 * GB));
+    let m_b = arr.iter().find(|m| m["username"] == "user_b").unwrap();
+    assert_eq!(m_b["storage_available_bytes"], json!(3 * GB));
+    assert_eq!(m_b["storage_contributed_bytes"], json!(3 * GB + half_gb));
+
+    // Also verify upload quota blocks uploads exceeding available space (even < 20 GB raw)
+    if let DbPool::Sqlite(ref p) = state.db {
+        // Set Drive A to 100% full (10 GB used) and Drive B to 100% full (10 GB used) -> 0 bytes available
+        sqlx::query("UPDATE storage_accounts SET cached_quota_used = ? WHERE family_id = ?")
+            .bind(10 * GB)
+            .bind(&fid)
+            .execute(p)
+            .await
+            .unwrap();
+    }
+    let (up_st, up_val) = upload_multipart(
+        &app,
+        &tok_a,
+        "tiny.txt",
+        "text/plain",
+        b"hello world",
+        None,
+    )
+    .await;
+    assert_eq!(up_st, StatusCode::BAD_REQUEST, "expected quota rejection, got {up_val}");
+    assert!(
+        up_val["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Not enough available Google Drive space"),
+        "unexpected upload error: {up_val}"
+    );
 }

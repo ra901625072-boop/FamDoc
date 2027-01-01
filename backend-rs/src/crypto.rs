@@ -223,6 +223,8 @@ pub struct JwtClaims {
     pub file_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jti: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>,
     pub exp: usize,
 }
 
@@ -249,6 +251,7 @@ pub fn create_session_token(
         scope: Some("session".to_string()),
         file_id: None,
         jti: Some(jti.clone()),
+        sid: None,
         exp,
     };
 
@@ -259,6 +262,43 @@ pub fn create_session_token(
     )
     .map_err(|e| format!("jwt encode error: {e}"))?;
     Ok((token, jti))
+}
+
+/// Creates a persistent session token backed by a server-side `user_sessions.session_id`.
+/// Does not expire until explicitly revoked via logout, password reset, or member removal.
+pub fn create_persistent_session_token(
+    jwt_secret: &str,
+    algorithm: &str,
+    email: &str,
+    user_id: i64,
+    role: &str,
+    client_type: &str,
+) -> Result<(String, String, String), String> {
+    let alg = parse_algorithm(algorithm)?;
+    let jti = uuid::Uuid::new_v4().to_string();
+    let sid = uuid::Uuid::new_v4().to_string();
+    let exp = (Utc::now() + Duration::days(365 * 100)).timestamp() as usize;
+
+    let claims = JwtClaims {
+        sub: Some(email.to_string()),
+        id: Some(user_id),
+        user_id: None,
+        role: Some(role.to_string()),
+        client_type: Some(client_type.to_string()),
+        scope: Some("session".to_string()),
+        file_id: None,
+        jti: Some(jti.clone()),
+        sid: Some(sid.clone()),
+        exp,
+    };
+
+    let token = encode(
+        &Header::new(alg),
+        &claims,
+        &EncodingKey::from_secret(jwt_secret.as_bytes()),
+    )
+    .map_err(|e| format!("jwt encode error: {e}"))?;
+    Ok((token, jti, sid))
 }
 
 pub fn create_file_access_token(
@@ -278,6 +318,7 @@ pub fn create_file_access_token(
         scope: Some("file_preview".to_string()),
         file_id: Some(file_id),
         jti: Some(uuid::Uuid::new_v4().to_string()),
+        sid: None,
         exp,
     };
 

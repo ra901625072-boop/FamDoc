@@ -126,6 +126,16 @@ async fn init_sqlite(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
             jti VARCHAR(64) PRIMARY KEY,
             revoked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         )",
+        "CREATE TABLE IF NOT EXISTS user_sessions (
+            session_id VARCHAR(64) PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            client_type VARCHAR(20) NOT NULL DEFAULT 'web',
+            token_jti VARCHAR(64),
+            user_agent VARCHAR(255),
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            revoked_at DATETIME
+        )",
         "CREATE TABLE IF NOT EXISTS password_reset_otps (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email VARCHAR(255) NOT NULL,
@@ -154,6 +164,7 @@ async fn init_sqlite(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
         "CREATE INDEX IF NOT EXISTS ix_storage_accounts_user_id ON storage_accounts(user_id)",
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_email ON password_reset_otps(email)",
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_hash ON password_reset_otps(otp_code_hash)",
+        "CREATE INDEX IF NOT EXISTS ix_user_sessions_user_revoked ON user_sessions(user_id, revoked_at)",
     ];
 
     // Run all idempotent DDL statements in a single simple-protocol round-trip (~1s vs ~30s on Neon)
@@ -279,6 +290,16 @@ async fn init_postgres(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             jti VARCHAR(64) PRIMARY KEY,
             revoked_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )",
+        "CREATE TABLE IF NOT EXISTS user_sessions (
+            session_id VARCHAR(64) PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            client_type VARCHAR(20) NOT NULL DEFAULT 'web',
+            token_jti VARCHAR(64),
+            user_agent VARCHAR(255),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            revoked_at TIMESTAMPTZ
+        )",
         "CREATE TABLE IF NOT EXISTS password_reset_otps (
             id SERIAL PRIMARY KEY,
             email VARCHAR(255) NOT NULL,
@@ -307,6 +328,7 @@ async fn init_postgres(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         "CREATE INDEX IF NOT EXISTS ix_storage_accounts_user_id ON storage_accounts(user_id)",
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_email ON password_reset_otps(email)",
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_hash ON password_reset_otps(otp_code_hash)",
+        "CREATE INDEX IF NOT EXISTS ix_user_sessions_user_revoked ON user_sessions(user_id, revoked_at)",
         // Ensure BIGINT on pre-existing PG schemas (idempotent)
         "ALTER TABLE IF EXISTS storage_accounts ALTER COLUMN cached_quota_total TYPE BIGINT",
         "ALTER TABLE IF EXISTS storage_accounts ALTER COLUMN cached_quota_used TYPE BIGINT",

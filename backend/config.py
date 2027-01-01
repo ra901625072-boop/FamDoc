@@ -31,21 +31,38 @@ else:
     ]
 
 # Database Settings
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./family_documents.db")
+def _normalize_database_url(url: str) -> str:
+    # Fix legacy PostgreSQL URL prefix (SQLAlchemy requires postgresql:// instead of postgres://)
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
 
-# Fix legacy PostgreSQL URL prefix (SQLAlchemy requires postgresql:// instead of postgres://)
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
-
-if DATABASE_URL.startswith("postgresql://"):
-    try:
-        import psycopg  # noqa
-    except ImportError:
+    if url.startswith("postgresql://"):
         try:
-            import psycopg2  # noqa
-            DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+            import psycopg  # noqa
         except ImportError:
-            pass
+            try:
+                import psycopg2  # noqa
+                url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
+            except ImportError:
+                pass
+    return url
+
+
+DATABASE_URL = _normalize_database_url(os.getenv("DATABASE_URL", "sqlite:///./family_documents.db"))
+# Direct (unpooled) connection for schema migrations / DDL on Neon PgBouncer
+DATABASE_URL_UNPOOLED = _normalize_database_url(os.getenv("DATABASE_URL_UNPOOLED") or DATABASE_URL)
+
+# Backup / Failover Database Settings (Supabase PostgreSQL)
+BACKUP_DATABASE_URL = _normalize_database_url(os.getenv("BACKUP_DATABASE_URL", ""))
+BACKUP_DATABASE_URL_UNPOOLED = _normalize_database_url(
+    os.getenv("BACKUP_DATABASE_URL_UNPOOLED") or BACKUP_DATABASE_URL
+)
+HA_ENABLED = os.getenv("HA_ENABLED", "false").lower() == "true"
+HA_FAILOVER_THRESHOLD = int(os.getenv("HA_FAILOVER_THRESHOLD", "3"))
+HA_FAILBACK_THRESHOLD = int(os.getenv("HA_FAILBACK_THRESHOLD", "3"))
+HA_RECOVERY_PROBE_SECONDS = int(os.getenv("HA_RECOVERY_PROBE_SECONDS", "30"))
+BACKUP_INTERVAL_MINUTES = int(os.getenv("BACKUP_INTERVAL_MINUTES", "30"))
+CHECKSUM_INTERVAL_HOURS = int(os.getenv("CHECKSUM_INTERVAL_HOURS", "24"))
 
 # JWT Authentication Settings
 JWT_SECRET = os.getenv("JWT_SECRET", "super-secret-family-document-vault-key-1234567890")

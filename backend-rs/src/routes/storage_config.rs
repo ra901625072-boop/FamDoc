@@ -1,8 +1,8 @@
 use crate::crypto::{create_oauth_state_token, decode_oauth_state_token};
 use crate::db::models::StorageAccountRow;
 use crate::db::repo::{
-    get_family_by_id, get_storage_account, get_user_by_id, list_storage_accounts, map_account_pg,
-    map_account_sq, pg_i64,
+    compute_family_storage_summary, get_family_by_id, get_storage_account, get_user_by_id,
+    list_storage_accounts, map_account_pg, map_account_sq, pg_i64, AccountQuotaBreakdown,
 };
 use crate::db::DbPool;
 use crate::error::{AppError, AppResult};
@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 
-const DEFAULT_15_GB: i64 = 16_106_127_360;
+const QUOTA_REFRESH_TTL_SECONDS: i64 = 300;
 
 #[derive(Debug, Deserialize)]
 pub struct StorageAccountUpdate {
@@ -47,7 +47,11 @@ pub struct OAuthCallbackQuery {
     pub error_description: Option<String>,
 }
 
-async fn serialize_account(state: &AppState, acct: &StorageAccountRow) -> Value {
+async fn serialize_account(
+    state: &AppState,
+    acct: &StorageAccountRow,
+    breakdown: Option<&AccountQuotaBreakdown>,
+) -> Value {
     let mut member_username: Option<String> = None;
     let mut member_email: Option<String> = None;
     let mut member_role: Option<String> = None;
@@ -122,6 +126,24 @@ async fn serialize_account(state: &AppState, acct: &StorageAccountRow) -> Value 
         }
     }
 
+    let famdoc_used = breakdown.map(|b| b.famdoc_used_bytes).unwrap_or(0);
+    let drive_used = breakdown
+        .map(|b| b.drive_used_bytes)
+        .unwrap_or_else(|| acct.cached_quota_used.unwrap_or(0).max(0));
+    let other_used = breakdown
+        .map(|b| b.other_used_bytes)
+        .unwrap_or_else(|| (drive_used - famdoc_used).max(0));
+    let raw_cap = breakdown
+        .and_then(|b| b.raw_capacity_bytes)
+        .or_else(|| acct.cached_quota_total.filter(|&l| l > 0));
+    let avail = breakdown
+        .and_then(|b| b.available_bytes)
+        .or_else(|| raw_cap.map(|limit| (limit - drive_used).max(0)));
+    let eff_cap = breakdown
+        .and_then(|b| b.effective_capacity_bytes)
+        .or_else(|| avail.map(|a| a.saturating_add(famdoc_used)));
+    let is_unlimited = acct.cached_quota_total.is_none() && acct.quota_checked_at.is_some();
+
     json!({
         "id": acct.id,
         "family_id": acct.family_id,
@@ -138,6 +160,13 @@ async fn serialize_account(state: &AppState, acct: &StorageAccountRow) -> Value 
         "member_role": member_role,
         "cached_quota_total": acct.cached_quota_total,
         "cached_quota_used": acct.cached_quota_used,
+        "raw_capacity_bytes": raw_cap,
+        "drive_used_bytes": drive_used,
+        "famdoc_used_bytes": famdoc_used,
+        "other_used_bytes": other_used,
+        "available_bytes": avail,
+        "effective_capacity_bytes": eff_cap,
+        "is_unlimited": is_unlimited,
         "quota_checked_at": acct.quota_checked_at,
         "created_at": acct.created_at,
         "disconnected_at": acct.disconnected_at,
@@ -213,6 +242,35 @@ pub async fn get_storage_config(
         }
     }
 
+    // Refresh stale Drive quotas (300s TTL; skips accounts without valid Google OAuth creds)
+    let now = Utc::now();
+    let mut refreshed_any = false;
+    for acct in accounts.iter_mut() {
+        if acct.status != "active" || acct.provider != "google" {
+            continue;
+        }
+        let is_stale = acct
+            .quota_checked_at
+            .map(|checked| (now - checked).num_seconds() >= QUOTA_REFRESH_TTL_SECONDS)
+            .unwrap_or(true);
+        if is_stale && has_valid_google_creds(&state.storage.decrypt_account_config(acct)) {
+            let prev_total = acct.cached_quota_total;
+            let prev_used = acct.cached_quota_used;
+            let _ = state
+                .storage
+                .get_or_refresh_free_space(&state.db, acct)
+                .await;
+            if acct.cached_quota_total != prev_total || acct.cached_quota_used != prev_used {
+                refreshed_any = true;
+            }
+        }
+    }
+    if refreshed_any {
+        state.caches.invalidate_family(family_id);
+    }
+
+    let summary = compute_family_storage_summary(&state.db, &family, &accounts).await?;
+
     let active: Vec<&StorageAccountRow> =
         accounts.iter().filter(|a| a.status == "active").collect();
     let valid_active: Vec<&StorageAccountRow> = active
@@ -231,33 +289,30 @@ pub async fn get_storage_config(
 
     let provider = family.storage_provider.as_deref().unwrap_or("local");
 
-    let mut total_cap = 0i64;
-    let mut total_used = 0i64;
     let mut user_contributed = 0i64;
+    let mut user_available = 0i64;
     let mut user_connected = false;
     for acct in &active {
-        if let Some(t) = acct.cached_quota_total {
-            total_cap += t;
-        }
-        if let Some(u) = acct.cached_quota_used {
-            total_used += u;
-        }
         let email_match = acct
             .email
             .as_deref()
             .is_some_and(|e| e.eq_ignore_ascii_case(&user.email));
         if acct.user_id == Some(user.id) || email_match {
             user_connected = true;
-            user_contributed += acct.cached_quota_total.unwrap_or(DEFAULT_15_GB);
+            if let Some(bd) = summary.by_account.get(&acct.id) {
+                if let Some(eff) = bd.effective_capacity_bytes {
+                    user_contributed = user_contributed.saturating_add(eff);
+                }
+                if let Some(av) = bd.available_bytes {
+                    user_available = user_available.saturating_add(av);
+                }
+            }
         }
-    }
-    if total_cap == 0 {
-        total_cap = family.storage_quota_bytes.max(0);
     }
 
     let mut serialized_accounts = Vec::with_capacity(accounts.len());
     for a in &accounts {
-        serialized_accounts.push(serialize_account(&state, a).await);
+        serialized_accounts.push(serialize_account(&state, a, summary.by_account.get(&a.id)).await);
     }
 
     let primary_acct = valid_active.first().or_else(|| active.first()).copied();
@@ -295,10 +350,18 @@ pub async fn get_storage_config(
         "google_configured": google_configured,
         "has_env_credentials": has_env,
         "user_contributed_storage_bytes": user_contributed,
+        "user_available_storage_bytes": user_available,
         "user_has_connected_account": user_connected,
         "accounts": serialized_accounts,
-        "total_capacity_bytes": total_cap,
-        "total_used_bytes": total_used,
+        "total_capacity_bytes": summary.effective_capacity_bytes,
+        "total_used_bytes": summary.famdoc_used_bytes,
+        "available_bytes": summary.available_bytes,
+        "free_bytes": summary.available_bytes,
+        "raw_capacity_bytes": summary.raw_capacity_bytes,
+        "drive_used_bytes": summary.drive_used_bytes,
+        "other_used_bytes": summary.other_used_bytes,
+        "has_unlimited_account": summary.has_unlimited_account,
+        "is_pooling_active": summary.uses_pooled_drives,
         "mega_configured": false,
         "storage_mode": "failover",
         "primary_provider": "google",
@@ -313,10 +376,18 @@ pub async fn list_accounts(
     let Some(family_id) = user.family_id.as_deref() else {
         return Ok(Json(Value::Array(vec![])));
     };
+    let family = get_family_by_id(&state.db, family_id).await?;
     let accounts = list_storage_accounts(&state.db, family_id, false).await?;
+    let by_account = if let Some(ref fam) = family {
+        compute_family_storage_summary(&state.db, fam, &accounts)
+            .await?
+            .by_account
+    } else {
+        std::collections::HashMap::new()
+    };
     let mut out = Vec::with_capacity(accounts.len());
     for a in &accounts {
-        out.push(serialize_account(&state, a).await);
+        out.push(serialize_account(&state, a, by_account.get(&a.id)).await);
     }
     Ok(Json(Value::Array(out)))
 }
@@ -384,7 +455,18 @@ pub async fn update_account(
         }
     }
 
-    Ok(Json(serialize_account(&state, &acct).await))
+    state.caches.invalidate_family(family_id);
+    let family = get_family_by_id(&state.db, family_id).await?;
+    let bd = if let Some(ref fam) = family {
+        let accounts = list_storage_accounts(&state.db, family_id, false).await?;
+        compute_family_storage_summary(&state.db, fam, &accounts)
+            .await?
+            .by_account
+            .remove(&acct.id)
+    } else {
+        None
+    };
+    Ok(Json(serialize_account(&state, &acct, bd.as_ref()).await))
 }
 
 pub async fn disconnect_account(
@@ -434,6 +516,8 @@ pub async fn disconnect_account(
                 .await?;
         }
     }
+
+    state.caches.invalidate_family(family_id);
 
     let db = state.db.clone();
     let storage = state.storage.clone();
@@ -498,6 +582,8 @@ pub async fn delete_account(
                 .await?;
         }
     }
+
+    state.caches.invalidate_family(family_id);
 
     Ok(Json(json!({
         "status": "success",
@@ -934,6 +1020,8 @@ pub async fn oauth2callback(
         }
     }
 
+    state.caches.invalidate_family(&family.id);
+
     Redirect::temporary(&format!("{fe_base}/?google_auth=success#/storage"))
 }
 
@@ -978,6 +1066,8 @@ pub async fn update_storage_mode(
                 .await?;
         }
     }
+
+    state.caches.invalidate_family(family_id);
 
     get_storage_config(State(state), headers).await
 }

@@ -172,7 +172,7 @@ async fn health_cors_and_idempotent_sqlite_schema() {
     init_schema(&pool).await.unwrap();
     init_schema(&pool).await.unwrap();
 
-    // Verify all 10 tables exist
+    // Verify all 11 tables exist
     let DbPool::Sqlite(ref sq) = pool else {
         panic!("expected sqlite")
     };
@@ -194,6 +194,7 @@ async fn health_cors_and_idempotent_sqlite_schema() {
             "revoked_tokens",
             "shared_links",
             "storage_accounts",
+            "user_sessions",
             "users",
         ]
     );

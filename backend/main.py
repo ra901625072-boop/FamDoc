@@ -12,18 +12,29 @@ if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 # Set default global socket timeout of 20 seconds to prevent connection hangs 
-# to Google Drive or Supabase DB from blocking FastAPI request threads indefinitely.
+# to Google Drive or Neon PostgreSQL DB from blocking FastAPI request threads indefinitely.
 socket.setdefaulttimeout(20.0)
 
 if not hasattr(asyncio, "coroutine"):
     asyncio.coroutine = lambda f: f
 
 from fastapi import FastAPI, Request, HTTPException, Depends
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy.orm import Session
-from database import engine, Base, run_migrations, SessionLocal, get_db
+from database import (
+    engine,
+    migration_engine,
+    Base,
+    run_migrations,
+    get_session,
+    get_db,
+    ha_coordinator,
+    init_ha_on_startup,
+)
+from db_ha import FailbackDrainError
 from routers import auth, family, storage_config, folders, files, recycle_bin, search, dashboard, share, views
 from config import CORS_ORIGINS, IS_DEFAULT_JWT_SECRET, SERVE_FRONTEND
 from utils.cleanup import purge_old_recycle_bin_items
@@ -44,13 +55,19 @@ if not STORAGE_CONFIG_ENCRYPTION_KEY:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Run database tables creation & migrations on startup
-    Base.metadata.create_all(bind=engine)
-    run_migrations()
+    # Initialize schema & migrations (HA-aware: never crashes startup if one DB is down)
+    if ha_coordinator.ha_enabled:
+        init_ha_on_startup()
+        ha_coordinator.start_background_workers()
+    else:
+        Base.metadata.create_all(bind=migration_engine)
+        run_migrations()
+    if migration_engine is not engine:
+        migration_engine.dispose()
     
     # Run sync recovery
     try:
-        db = SessionLocal()
+        db = get_session()
         try:
             from storage.storage_manager import StorageManager
             StorageManager().recover_interrupted_syncs(db)
@@ -62,7 +79,10 @@ async def lifespan(app: FastAPI):
     # Start workers
     start_cleanup_worker()
     start_sync_worker()
-    yield
+    try:
+        yield
+    finally:
+        ha_coordinator.stop_background_workers()
 
 app = FastAPI(
     title="Family Document Management System",
@@ -77,7 +97,7 @@ def start_cleanup_worker():
             time.sleep(10)
             while True:
                 logger.info("Background retention cleanup worker running...")
-                db = SessionLocal()
+                db = get_session()
                 try:
                     purge_old_recycle_bin_items(db, retention_days=30)
                 except Exception as e:
@@ -106,7 +126,7 @@ def start_sync_worker():
             while True:
                 from config import SYNC_POLL_INTERVAL_SECONDS, SYNC_BATCH_SIZE
                 try:
-                    db = SessionLocal()
+                    db = get_session()
                     try:
                         from models import File, Family
                         from sqlalchemy import distinct, or_
@@ -149,12 +169,31 @@ def start_sync_worker():
 # GZip Compression — reduces JSON response sizes by ~60-80%
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
+
+# Brief write-drain gate during FAILBACK_SYNCING (prevents split-brain during outbox replay)
+@app.middleware("http")
+async def ha_write_drain_middleware(request: Request, call_next):
+    path = request.url.path
+    is_mutation = request.method in ("POST", "PUT", "PATCH", "DELETE")
+    is_exempt = path == "/api/health" or path.startswith("/api/internal/")
+    if ha_coordinator.ha_enabled and is_mutation and not is_exempt:
+        try:
+            with ha_coordinator.track_write():
+                return await call_next(request)
+        except FailbackDrainError:
+            return JSONResponse(
+                status_code=503,
+                headers={"Retry-After": "5"},
+                content={"detail": "Database failback sync in progress. Please retry in a few seconds."},
+            )
+    return await call_next(request)
+
 # CORS Configuration
 # Restricted to CORS_ORIGINS configured in config.py, with regex for Vercel, Railway, and local origins
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_origin_regex=r"https://.*\.vercel\.app|https://.*\.railway\.app|https://.*\.famdoc\.com|http://localhost:\d+|http://127\.0\.0\.1:\d+",
+    allow_origin_regex=r"https://.*\.vercel\.app|https://.*\.railway\.app|https://.*\.northflank\.app|https://.*\.famdoc\.com|http://localhost:\d+|http://127\.0\.0\.1:\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -173,7 +212,35 @@ app.include_router(share.router)
 
 @app.get("/api/health")
 def health_check():
-    return {"status": "ok"}
+    return {"status": "ok", "db_mode": ha_coordinator.mode.value}
+
+
+def _verify_internal_secret(request: Request):
+    internal_secret = os.getenv("INTERNAL_API_SECRET")
+    if not internal_secret:
+        raise HTTPException(status_code=403, detail="INTERNAL_API_SECRET is not configured")
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header.replace("Bearer ", "").strip()
+    if token != internal_secret:
+        raise HTTPException(status_code=403, detail="Unauthorized internal call")
+
+
+@app.get("/api/internal/db-ha-status")
+def get_db_ha_status(request: Request):
+    _verify_internal_secret(request)
+    return ha_coordinator.status_snapshot()
+
+
+@app.post("/api/internal/db-backup")
+def trigger_db_backup(request: Request):
+    _verify_internal_secret(request)
+    return ha_coordinator.run_backup_cycle(force_checksum=True)
+
+
+@app.post("/api/internal/db-failback")
+def trigger_db_failback(request: Request):
+    _verify_internal_secret(request)
+    return ha_coordinator.attempt_failback()
 
 @app.post("/api/internal/cleanup-retention")
 def trigger_retention_cleanup(request: Request, db: Session = Depends(get_db)):
