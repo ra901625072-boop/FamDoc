@@ -81,11 +81,11 @@ fun PreviewLoadingAnimation(
 
     val themeColor = when {
         isPdf -> BrandError
-        isImage -> MintPrimary
+        isImage -> CategoryImageColor
         isWord -> BrandPrimaryLight
         isExcel -> BrandSuccess
         isText -> BrandAccent
-        else -> MintPrimary
+        else -> RoyalBluePrimary
     }
 
     // Dynamic non-blocking status message cycling

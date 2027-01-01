@@ -102,7 +102,7 @@ fun ProfileScreen(
                     text = currentUser?.initials ?: "U",
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        color = MintPrimaryDark
+                        color = Color.White
                     )
                 )
             }
@@ -181,7 +181,7 @@ fun ProfileScreen(
                         value = username,
                         onValueChange = { username = it; validationError = null },
                         label = { Text("Display Name") },
-                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = MintPrimaryLight) },
+                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = RoyalBluePrimary) },
                         singleLine = true,
                         shape = RoundedCornerShape(Dimens.RadiusMedium),
                         modifier = Modifier.fillMaxWidth()
@@ -193,7 +193,7 @@ fun ProfileScreen(
                         value = newPassword,
                         onValueChange = { newPassword = it; validationError = null },
                         label = { Text("New Password (Leave blank to keep)") },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = MintPrimaryLight) },
+                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = RoyalBluePrimary) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         shape = RoundedCornerShape(Dimens.RadiusMedium),
@@ -206,7 +206,7 @@ fun ProfileScreen(
                         value = confirmPassword,
                         onValueChange = { confirmPassword = it; validationError = null },
                         label = { Text("Confirm New Password") },
-                        leadingIcon = { Icon(Icons.Default.LockReset, contentDescription = null, tint = MintPrimaryLight) },
+                        leadingIcon = { Icon(Icons.Default.LockReset, contentDescription = null, tint = RoyalBluePrimary) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         shape = RoundedCornerShape(Dimens.RadiusMedium),

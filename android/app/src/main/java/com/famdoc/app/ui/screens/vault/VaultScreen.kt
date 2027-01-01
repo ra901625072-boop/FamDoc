@@ -24,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -228,7 +229,7 @@ fun VaultScreen(
                                     onClick = { isSearchActive = true },
                                     modifier = Modifier.bounceClick(scaleDown = 0.9f)
                                 ) {
-                                    Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onPrimary)
+                                    Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurface)
                                 }
 
                                 // Create Folder Action
@@ -236,7 +237,7 @@ fun VaultScreen(
                                     onClick = { showCreateFolderDialog = true },
                                     modifier = Modifier.bounceClick(scaleDown = 0.9f)
                                 ) {
-                                    Icon(Icons.Default.CreateNewFolder, contentDescription = "New Folder", tint = MaterialTheme.colorScheme.onPrimary)
+                                    Icon(Icons.Default.CreateNewFolder, contentDescription = "New Folder", tint = MaterialTheme.colorScheme.onSurface)
                                 }
 
                                 // Dual View Mode Switcher Action (List vs Box)
@@ -249,7 +250,7 @@ fun VaultScreen(
                                     Icon(
                                         imageVector = if (viewMode == ViewMode.GRID) Icons.Default.ViewList else Icons.Default.GridView,
                                         contentDescription = if (viewMode == ViewMode.GRID) "Switch to List View" else "Switch to Box View",
-                                        tint = MaterialTheme.colorScheme.onPrimary
+                                        tint = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
@@ -259,21 +260,87 @@ fun VaultScreen(
             }
         },
         floatingActionButton = {
+            var fabExpanded by remember { mutableStateOf(false) }
+
             AnimatedVisibility(
                 visible = !isSelectionMode,
                 enter = scaleIn() + fadeIn(),
                 exit = scaleOut() + fadeOut()
             ) {
-                FloatingActionButton(
-                    onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
-                    containerColor = MintPrimary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(Dimens.RadiusExtraLarge),
-                    modifier = Modifier
-                        .pulsingAura(auraColor = BrandAccent, maxRadiusDp = 10.dp)
-                        .bounceClick(scaleDown = 0.93f)
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.CloudUpload, contentDescription = "Upload Files")
+                    // Speed Dial Options
+                    AnimatedVisibility(
+                        visible = fabExpanded,
+                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // New Folder Mini FAB
+                            SmallFloatingActionButton(
+                                onClick = {
+                                    fabExpanded = false
+                                    showCreateFolderDialog = true
+                                },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = BrandAccent,
+                                shape = RoundedCornerShape(Dimens.RadiusMedium),
+                                modifier = Modifier.bounceClick(scaleDown = 0.92f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("New Folder", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+
+                            // Upload File Mini FAB
+                            SmallFloatingActionButton(
+                                onClick = {
+                                    fabExpanded = false
+                                    filePickerLauncher.launch(arrayOf("*/*"))
+                                },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = RoyalBluePrimary,
+                                shape = RoundedCornerShape(Dimens.RadiusMedium),
+                                modifier = Modifier.bounceClick(scaleDown = 0.92f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Upload File", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    // Main FAB (Rotates when open)
+                    FloatingActionButton(
+                        onClick = { fabExpanded = !fabExpanded },
+                        containerColor = RoyalBluePrimary,
+                        contentColor = Color.White,
+                        shape = RoundedCornerShape(Dimens.RadiusFull),
+                        modifier = Modifier
+                            .pulsingAura(auraColor = RoyalBluePrimary.copy(alpha = 0.35f), maxRadiusDp = 10.dp)
+                            .bounceClick(scaleDown = 0.93f)
+                    ) {
+                        Icon(
+                            imageVector = if (fabExpanded) Icons.Default.Close else Icons.Default.Add,
+                            contentDescription = if (fabExpanded) "Close" else "Add or Upload",
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
             }
         }
@@ -653,14 +720,14 @@ fun VaultScreen(
     }
 }
 
-// Category Filter Chips Row
+// Category Filter Chips Row (Web Parity: All Formats & Pill capsules)
 @Composable
 private fun CategoryFilterRow(
     selectedCategory: String?,
     onSelectCategory: (String?) -> Unit
 ) {
     val categories = listOf(
-        null to "All Files",
+        null to "All Formats",
         "video" to "Videos",
         "image" to "Images",
         "pdf" to "PDFs",
@@ -674,7 +741,7 @@ private fun CategoryFilterRow(
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = Dimens.ScreenPaddingHorizontal, vertical = Dimens.Spacing6),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.Spacing6)
+        horizontalArrangement = Arrangement.spacedBy(Dimens.Spacing8)
     ) {
         categories.forEach { (catKey, catLabel) ->
             val isSelected = selectedCategory == catKey
@@ -684,10 +751,23 @@ private fun CategoryFilterRow(
                 label = {
                     Text(
                         text = catLabel,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.sp
                     )
                 },
-                shape = RoundedCornerShape(Dimens.RadiusMedium)
+                shape = RoundedCornerShape(Dimens.RadiusFull),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = RoyalBluePrimary,
+                    selectedLabelColor = Color.White,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isSelected,
+                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                    selectedBorderColor = RoyalBluePrimary
+                )
             )
         }
     }

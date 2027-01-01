@@ -22,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.famdoc.app.ui.theme.Dimens
+import com.famdoc.app.ui.theme.RoyalBluePrimary
+import com.famdoc.app.ui.theme.RoyalBlueContainer
 
 sealed class BottomNavItem(
     val route: String,
@@ -52,6 +54,7 @@ fun FamDocBottomNav(
     NavigationBar(
         modifier = Modifier
             .fillMaxWidth()
+            .height(Dimens.BottomNavHeight)
             .padding(horizontal = Dimens.Spacing12, vertical = Dimens.Spacing4)
             .clip(RoundedCornerShape(Dimens.RadiusPill))
             .border(
@@ -60,13 +63,13 @@ fun FamDocBottomNav(
                 RoundedCornerShape(Dimens.RadiusPill)
             ),
         containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp
+        tonalElevation = 3.dp
     ) {
         items.forEach { item ->
             val isSelected = currentRoute == item.route
 
             val iconScale by animateFloatAsState(
-                targetValue = if (isSelected) 1.15f else 1.0f,
+                targetValue = if (isSelected) 1.12f else 1.0f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMedium
@@ -85,7 +88,7 @@ fun FamDocBottomNav(
                 label = {
                     Text(
                         text = item.title,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                         fontSize = 11.sp,
                         letterSpacing = 0.1.sp
                     )
@@ -96,8 +99,8 @@ fun FamDocBottomNav(
                     selectedIconColor = MaterialTheme.colorScheme.primary,
                     selectedTextColor = MaterialTheme.colorScheme.primary,
                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 )
             )
         }

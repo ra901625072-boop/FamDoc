@@ -117,7 +117,7 @@ fun FamilyScreen(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.rotatingRefresh(isRotating = isFamilyLoading)
                         )
                     }
@@ -180,7 +180,7 @@ fun FamilyScreen(
                                         .clip(CircleShape)
                                         .background(
                                             Brush.linearGradient(
-                                                listOf(MintSecondary, MintPrimaryLight)
+                                                listOf(RoyalBluePrimary, RoyalBlueLight)
                                             )
                                         ),
                                     contentAlignment = Alignment.Center
@@ -236,7 +236,7 @@ fun FamilyScreen(
                                                     letterSpacing = 3.sp,
                                                     fontSize = 20.sp
                                                 ),
-                                                color = MintPrimary
+                                                color = RoyalBluePrimary
                                             )
                                         }
 
@@ -280,7 +280,7 @@ fun FamilyScreen(
                                                         Icon(
                                                             imageVector = Icons.Default.ContentCopy,
                                                             contentDescription = "Copy code",
-                                                            tint = MintPrimary,
+                                                            tint = RoyalBluePrimary,
                                                             modifier = Modifier.size(20.dp)
                                                         )
                                                     }
@@ -300,7 +300,7 @@ fun FamilyScreen(
                                                 Icon(
                                                     Icons.Default.Share,
                                                     contentDescription = "Share Code",
-                                                    tint = MintPrimary,
+                                                    tint = RoyalBluePrimary,
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             }
@@ -329,7 +329,7 @@ fun FamilyScreen(
                                 Button(
                                     onClick = { showCodeWizardDialog = true },
                                     shape = RoundedCornerShape(Dimens.RadiusMedium),
-                                    colors = ButtonDefaults.buttonColors(containerColor = MintPrimary),
+                                    colors = ButtonDefaults.buttonColors(containerColor = RoyalBluePrimary),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .bounceClick(scaleDown = 0.96f)
@@ -435,7 +435,7 @@ fun FamilyScreen(
                             Icon(
                                 Icons.Default.Groups,
                                 contentDescription = null,
-                                tint = MintPrimary,
+                                tint = RoyalBluePrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -447,12 +447,12 @@ fun FamilyScreen(
 
                         Surface(
                             shape = RoundedCornerShape(Dimens.RadiusSmall),
-                            color = MintSecondaryContainer.copy(alpha = 0.7f)
+                            color = RoyalBlueContainer
                         ) {
                             Text(
                                 text = "${members.size} Active Member${if (members.size == 1) "" else "s"}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MintPrimaryDark,
+                                color = RoyalBluePrimary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -731,7 +731,7 @@ private fun FamilyCodeWizardDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Key, contentDescription = null, tint = MintPrimary, modifier = Modifier.size(22.dp))
+                Icon(Icons.Default.Key, contentDescription = null, tint = RoyalBluePrimary, modifier = Modifier.size(22.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Generate Invitation Code", fontWeight = FontWeight.Bold)
             }
@@ -774,7 +774,7 @@ private fun FamilyCodeWizardDialog(
                 },
                 enabled = name.isNotBlank(),
                 shape = RoundedCornerShape(Dimens.RadiusMedium),
-                colors = ButtonDefaults.buttonColors(containerColor = MintPrimary)
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalBluePrimary)
             ) {
                 Text("Generate Code", fontWeight = FontWeight.Bold)
             }

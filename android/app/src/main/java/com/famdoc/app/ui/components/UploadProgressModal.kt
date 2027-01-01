@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.famdoc.app.ui.animation.pulsingAura
 import com.famdoc.app.ui.theme.Dimens
-import com.famdoc.app.ui.theme.MintPrimary
+import com.famdoc.app.ui.theme.RoyalBluePrimary
 
 @Composable
 fun UploadProgressModal(
@@ -49,15 +49,15 @@ fun UploadProgressModal(
                 Box(
                     modifier = Modifier
                         .size(68.dp)
-                        .pulsingAura(auraColor = MintPrimary, maxRadiusDp = 14.dp)
+                        .pulsingAura(auraColor = RoyalBluePrimary, maxRadiusDp = 14.dp)
                         .clip(CircleShape)
-                        .background(MintPrimary.copy(alpha = 0.12f)),
+                        .background(RoyalBluePrimary.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.CloudUpload,
                         contentDescription = null,
-                        tint = MintPrimary,
+                        tint = RoyalBluePrimary,
                         modifier = Modifier.size(36.dp)
                     )
                 }
@@ -89,14 +89,14 @@ fun UploadProgressModal(
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp)),
                         strokeCap = StrokeCap.Round,
-                        color = MintPrimary,
+                        color = RoyalBluePrimary,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "${(animatedProgress * 100).toInt()}%",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MintPrimary
+                        color = RoyalBluePrimary
                     )
                 } else {
                     LinearProgressIndicator(
@@ -105,7 +105,7 @@ fun UploadProgressModal(
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp)),
                         strokeCap = StrokeCap.Round,
-                        color = MintPrimary,
+                        color = RoyalBluePrimary,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 }

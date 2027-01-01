@@ -181,7 +181,7 @@ fun StorageConfigScreen(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.rotatingRefresh(isRotating = isStorageLoading)
                         )
                     }
@@ -361,7 +361,7 @@ fun StorageConfigScreen(
                                 Icon(
                                     Icons.Default.Groups,
                                     contentDescription = null,
-                                    tint = MintPrimary,
+                                    tint = RoyalBluePrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -373,12 +373,12 @@ fun StorageConfigScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(Dimens.RadiusSmall),
-                                color = MintSecondaryContainer.copy(alpha = 0.7f)
+                                color = RoyalBlueContainer
                             ) {
                                 Text(
                                     text = "$contributingCount of ${members.size} Contributing",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MintPrimaryDark,
+                                    color = RoyalBluePrimary,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
@@ -975,7 +975,7 @@ private fun StorageModeSegmentedControl(
                     Icon(
                         Icons.Default.Storage,
                         contentDescription = null,
-                        tint = if (isLocal) MintPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isLocal) RoyalBluePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1100,7 +1100,7 @@ private fun GoogleAccountCard(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = MintPrimary.copy(alpha = 0.15f)
+                                    color = RoyalBlueContainer
                                 ) {
                                     Text(
                                         text = "You",
@@ -1108,7 +1108,7 @@ private fun GoogleAccountCard(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         ),
-                                        color = MintPrimary,
+                                        color = RoyalBluePrimary,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
@@ -1468,7 +1468,7 @@ private fun MemberStorageSelfServiceCard(
         color = if (hasConnected) MaterialTheme.colorScheme.surface else GoogleBlue.copy(alpha = 0.08f),
         border = BorderStroke(
             1.dp,
-            if (hasConnected) MintPrimary.copy(alpha = 0.35f) else GoogleBlue.copy(alpha = 0.3f)
+            if (hasConnected) RoyalBluePrimary.copy(alpha = 0.35f) else GoogleBlue.copy(alpha = 0.3f)
         )
     ) {
         Column(

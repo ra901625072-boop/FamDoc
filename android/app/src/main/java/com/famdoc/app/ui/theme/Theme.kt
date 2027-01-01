@@ -12,43 +12,49 @@ import androidx.core.view.WindowCompat
 import com.famdoc.app.core.config.AppThemeMode
 
 private val LightColorScheme = lightColorScheme(
-    primary = MintPrimary,
+    primary = RoyalBluePrimary,
     onPrimary = Color.White,
-    primaryContainer = MintSecondaryContainer,
-    onPrimaryContainer = MintPrimaryDark,
-    secondary = MintSecondary,
+    primaryContainer = RoyalBlueContainer,
+    onPrimaryContainer = OnRoyalBlueContainer,
+    secondary = TextInkMuted,
     onSecondary = Color.White,
-    secondaryContainer = MintSurfaceVariant,
-    onSecondaryContainer = MintPrimary,
+    secondaryContainer = SurfacePaperTintLight,
+    onSecondaryContainer = TextInk,
     tertiary = BrandAccent,
-    background = MintBackground,
-    onBackground = MintTextPrimary,
-    surface = MintSurface,
-    onSurface = MintTextPrimary,
-    surfaceVariant = MintSurfaceVariant,
-    onSurfaceVariant = MintTextSecondary,
-    outline = MintBorder,
-    error = BrandError
+    background = CanvasLinen,
+    onBackground = TextInk,
+    surface = CardSurfaceLight,
+    onSurface = TextInk,
+    surfaceVariant = SurfacePaperTintLight,
+    onSurfaceVariant = TextInkMuted,
+    outline = BorderPaperLight,
+    error = BrandError,
+    errorContainer = BrandErrorContainer,
+    onError = Color.White,
+    onErrorContainer = BrandError
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = Color(0xFF000000),
-    primaryContainer = Color(0xFF14291F),
-    onPrimaryContainer = DarkPrimary,
-    secondary = BrandSecondaryLight,
-    onSecondary = Color(0xFF000000),
-    secondaryContainer = Color(0xFF0D281E),
-    onSecondaryContainer = DarkPrimary,
+    primary = DarkRoyalBluePrimary,
+    onPrimary = Color.White,
+    primaryContainer = DarkRoyalBlueContainer,
+    onPrimaryContainer = OnDarkRoyalBlueContainer,
+    secondary = DarkTextInkMuted,
+    onSecondary = Color.White,
+    secondaryContainer = DarkPaperTint,
+    onSecondaryContainer = DarkTextInk,
     tertiary = BrandAccent,
-    background = DarkAmoledBackground,
-    onBackground = DarkTextPrimary,
-    surface = DarkSurface,
-    onSurface = DarkTextPrimary,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkTextSecondary,
-    outline = DarkBorder,
-    error = BrandError
+    background = DarkCharcoalCanvas,
+    onBackground = DarkTextInk,
+    surface = DarkCardSurface,
+    onSurface = DarkTextInk,
+    surfaceVariant = DarkPaperTint,
+    onSurfaceVariant = DarkTextInkMuted,
+    outline = DarkBorderPaper,
+    error = BrandError,
+    errorContainer = Color(0xFF450A0A),
+    onError = Color.White,
+    onErrorContainer = Color(0xFFFCA5A5)
 )
 
 @Composable
@@ -67,9 +73,9 @@ fun FamDocTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = if (darkTheme) Color(0xFF000000).toArgb() else MintPrimaryDark.toArgb()
-            window.navigationBarColor = if (darkTheme) Color(0xFF000000).toArgb() else MintBackground.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+            window.statusBarColor = if (darkTheme) DarkCharcoalCanvas.toArgb() else CardSurfaceLight.toArgb()
+            window.navigationBarColor = if (darkTheme) DarkCharcoalCanvas.toArgb() else CanvasLinen.toArgb()
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
             WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
         }
     }

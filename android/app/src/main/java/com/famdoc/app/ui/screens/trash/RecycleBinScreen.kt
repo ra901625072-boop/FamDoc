@@ -70,7 +70,7 @@ fun RecycleBinScreen(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.rotatingRefresh(isRotating = recycleBinState is Resource.Loading)
                         )
                     }
@@ -172,7 +172,7 @@ fun RecycleBinScreen(
                                                 onClick = { recycleBinViewModel.restoreItem("folder", folder.id) },
                                                 modifier = Modifier.bounceClick(scaleDown = 0.9f) { recycleBinViewModel.restoreItem("folder", folder.id) }
                                             ) {
-                                                Icon(Icons.Default.Restore, contentDescription = "Restore folder", tint = MintPrimary)
+                                                Icon(Icons.Default.Restore, contentDescription = "Restore folder", tint = RoyalBluePrimary)
                                             }
                                             IconButton(
                                                 onClick = { itemToPurge = "folder" to folder.id },
@@ -243,7 +243,7 @@ fun RecycleBinScreen(
                                                 onClick = { recycleBinViewModel.restoreItem("file", file.id) },
                                                 modifier = Modifier.bounceClick(scaleDown = 0.9f) { recycleBinViewModel.restoreItem("file", file.id) }
                                             ) {
-                                                Icon(Icons.Default.Restore, contentDescription = "Restore file", tint = MintPrimary)
+                                                Icon(Icons.Default.Restore, contentDescription = "Restore file", tint = RoyalBluePrimary)
                                             }
                                             IconButton(
                                                 onClick = { itemToPurge = "file" to file.id },

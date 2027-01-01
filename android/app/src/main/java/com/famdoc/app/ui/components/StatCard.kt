@@ -3,14 +3,12 @@ package com.famdoc.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -31,34 +29,28 @@ fun StatCard(
 ) {
     Card(
         modifier = modifier
-            .bounceClick(scaleDown = 0.95f, onClick = onClick)
+            .bounceClick(scaleDown = 0.96f, onClick = onClick)
             .border(
                 width = Dimens.BorderThin,
-                color = iconColor.copy(alpha = 0.20f),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
                 shape = RoundedCornerShape(Dimens.RadiusLarge)
             ),
         shape = RoundedCornerShape(Dimens.RadiusLarge),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = Dimens.CardElevation)
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(Dimens.Spacing12),
+                .padding(Dimens.Spacing14),
             horizontalAlignment = Alignment.Start
         ) {
+            // Icon container with soft pastel background tint (Web Parity: 40x40dp rounded container)
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                iconColor.copy(alpha = 0.22f),
-                                iconColor.copy(alpha = 0.08f)
-                            )
-                        )
-                    ),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(Dimens.RadiusMedium))
+                    .background(iconColor.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -68,23 +60,24 @@ fun StatCard(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(Dimens.Spacing10))
+            Spacer(modifier = Modifier.height(Dimens.Spacing12))
             Text(
-                text = title,
+                text = title.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.5.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(Dimens.Spacing2))
+            Spacer(modifier = Modifier.height(Dimens.Spacing4))
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 17.sp,
+                    fontSize = 18.sp,
                     letterSpacing = (-0.3).sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface,

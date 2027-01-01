@@ -5,9 +5,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,7 +72,7 @@ fun DashboardScreen(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.rotatingRefresh(isRotating = statsState is Resource.Loading)
                         )
                     }
@@ -124,23 +126,103 @@ private fun DashboardContent(
         contentPadding = PaddingValues(horizontal = Dimens.ScreenPaddingHorizontal, vertical = Dimens.Spacing16),
         verticalArrangement = Arrangement.spacedBy(Dimens.Spacing16)
     ) {
-        // 1. Statistics Cards Grid (4 Cards: 2x2 layout)
+        // 0. Top Hero Greeting & Hero Action Button (Web Parity)
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .staggeredEntrance(index = 0),
-                verticalArrangement = Arrangement.spacedBy(Dimens.Spacing8)
+                    .staggeredEntrance(index = 0)
+            ) {
+                Text(
+                    text = "Good day, ${currentUser?.username ?: "Family"} 👋",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 22.sp,
+                        letterSpacing = (-0.3).sp
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(Dimens.Spacing4))
+                Text(
+                    text = "Your family keepsake vault is protected and active.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.Spacing16))
+
+                // Hero CTA: "+ Upload Document" (Web Parity: Royal Blue 48dp CTA)
+                Button(
+                    onClick = onNavigateToVault,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(Dimens.PrimaryButtonHeight)
+                        .bounceClick(scaleDown = 0.97f, onClick = onNavigateToVault),
+                    shape = RoundedCornerShape(Dimens.RadiusFull),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RoyalBluePrimary,
+                        contentColor = Color.White
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(Dimens.Spacing8))
+                    Text(
+                        text = "Upload Document",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(Dimens.Spacing12))
+
+                // Quick Action Filter / Nav Pills Row (Web Parity)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.Spacing8)
+                ) {
+                    ActionPill(
+                        icon = Icons.Default.CreateNewFolder,
+                        label = "New Folder",
+                        onClick = onNavigateToVault
+                    )
+                    ActionPill(
+                        icon = Icons.Default.PersonAdd,
+                        label = "Invite Member",
+                        onClick = onNavigateToFamily
+                    )
+                    ActionPill(
+                        icon = Icons.Default.CloudQueue,
+                        label = "Storage Pool",
+                        onClick = onNavigateToStorage
+                    )
+                }
+            }
+        }
+
+        // 1. Statistics Cards Grid (4 Cards: 2x2 layout, Web Parity Colors)
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(index = 1),
+                verticalArrangement = Arrangement.spacedBy(Dimens.Spacing10)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.Spacing8)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.Spacing10)
                 ) {
                     StatCard(
                         title = "Total Files",
                         value = stats.totalFiles.toString(),
                         icon = Icons.AutoMirrored.Filled.InsertDriveFile,
-                        iconColor = MintPrimaryLight,
+                        iconColor = RoyalBluePrimary,
                         modifier = Modifier.weight(1f),
                         onClick = onNavigateToVault
                     )
@@ -148,20 +230,20 @@ private fun DashboardContent(
                         title = "Folders",
                         value = stats.totalFolders.toString(),
                         icon = Icons.Default.Folder,
-                        iconColor = CategoryDocColor,
+                        iconColor = BrandAccent,
                         modifier = Modifier.weight(1f),
                         onClick = onNavigateToVault
                     )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.Spacing8)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.Spacing10)
                 ) {
                     StatCard(
                         title = "Space Used",
                         value = FileUtils.formatBytes(stats.totalSizeBytes),
                         icon = Icons.Default.Storage,
-                        iconColor = MintSecondary,
+                        iconColor = BrandSecondary,
                         modifier = Modifier.weight(1f),
                         onClick = onNavigateToStorage
                     )
@@ -169,7 +251,7 @@ private fun DashboardContent(
                         title = "Members",
                         value = stats.totalMembers.toString(),
                         icon = Icons.Default.People,
-                        iconColor = BrandAccent,
+                        iconColor = Color(0xFF10B981), // Emerald
                         modifier = Modifier.weight(1f),
                         onClick = onNavigateToFamily
                     )
@@ -177,25 +259,24 @@ private fun DashboardContent(
             }
         }
 
-        // 2. Storage Category Distribution Breakdown Card
+        // 2. Storage Category Distribution Breakdown Card (Web Parity)
         item {
             val totalBytes = stats.storageQuotaBytes.coerceAtLeast(1L)
             val usedBytes = stats.totalSizeBytes
-            val freeBytes = (totalBytes - usedBytes).coerceAtLeast(0L)
             val percentUsed = ((usedBytes.toFloat() / totalBytes) * 100).toInt().coerceIn(0, 100)
 
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .staggeredEntrance(index = 1)
+                    .staggeredEntrance(index = 2)
                     .border(
                         Dimens.BorderThin,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
                         RoundedCornerShape(Dimens.RadiusLarge)
                     ),
                 shape = RoundedCornerShape(Dimens.RadiusLarge),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = Dimens.CardElevation)
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(modifier = Modifier.padding(Dimens.Spacing16)) {
                     // Header
@@ -207,23 +288,24 @@ private fun DashboardContent(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(MintSecondary.copy(alpha = 0.15f)),
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(Dimens.RadiusMedium))
+                                    .background(RoyalBlueContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Default.PieChart,
                                     contentDescription = null,
-                                    tint = MintSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = RoyalBluePrimary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(Dimens.Spacing10))
                             Column {
                                 Text(
                                     text = "Storage Breakdown",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "${FileUtils.formatBytes(usedBytes)} of ${FileUtils.formatBytes(totalBytes)} ($percentUsed%)",
@@ -233,27 +315,27 @@ private fun DashboardContent(
                             }
                         }
                         Surface(
-                            shape = RoundedCornerShape(Dimens.RadiusSmall),
-                            color = MintSecondary.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(Dimens.RadiusFull),
+                            color = RoyalBlueContainer,
                             onClick = onNavigateToStorage,
                             modifier = Modifier.bounceClick(scaleDown = 0.92f, onClick = onNavigateToStorage)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "Pool →",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MintSecondary
+                                    color = RoyalBluePrimary
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(Dimens.Spacing14))
+                    Spacer(modifier = Modifier.height(Dimens.Spacing16))
 
-                    // Multi-segment Colored Category Progress Bar
+                    // Multi-segment Colored Category Progress Bar (Web Tokens: Videos #EC4899, Images #0EA5E9, PDFs #EF4444, Docs #8B5CF6)
                     val breakdown = stats.storageBreakdown ?: emptyMap()
                     val categories = listOf(
                         Triple("video", "Videos", CategoryVideoColor),
@@ -305,7 +387,7 @@ private fun DashboardContent(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(Dimens.Spacing12))
+                    Spacer(modifier = Modifier.height(Dimens.Spacing14))
 
                     // 2-Column Category Chips Grid
                     Column(verticalArrangement = Arrangement.spacedBy(Dimens.Spacing6)) {
@@ -339,67 +421,7 @@ private fun DashboardContent(
             }
         }
 
-        // 3. Quick Actions Toolbar
-        item {
-            Column(modifier = Modifier.staggeredEntrance(index = 2)) {
-                Text(
-                    text = "Quick Actions",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-                Spacer(modifier = Modifier.height(Dimens.Spacing10))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.Spacing8)
-                ) {
-                    Button(
-                        onClick = onNavigateToVault,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(Dimens.SecondaryButtonHeight)
-                            .bounceClick(scaleDown = 0.96f, onClick = onNavigateToVault),
-                        shape = RoundedCornerShape(Dimens.RadiusMedium),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Vault", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = onNavigateToFamily,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(Dimens.SecondaryButtonHeight)
-                            .bounceClick(scaleDown = 0.96f, onClick = onNavigateToFamily),
-                        shape = RoundedCornerShape(Dimens.RadiusMedium),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
-                        border = ButtonDefaults.outlinedButtonBorder(enabled = true)
-                    ) {
-                        Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Invite", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = onNavigateToStorage,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(Dimens.SecondaryButtonHeight)
-                            .bounceClick(scaleDown = 0.96f, onClick = onNavigateToStorage),
-                        shape = RoundedCornerShape(Dimens.RadiusMedium),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MintSecondary),
-                        border = ButtonDefaults.outlinedButtonBorder(enabled = true)
-                    ) {
-                        Icon(Icons.Default.CloudQueue, contentDescription = null, modifier = Modifier.size(16.dp), tint = MintSecondary)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Storage", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MintSecondary)
-                    }
-                }
-            }
-        }
-
-        // 4. Recent Uploads Header & List
+        // 3. Recent Uploads Header & List
         item {
             Row(
                 modifier = Modifier
@@ -410,13 +432,21 @@ private fun DashboardContent(
             ) {
                 Text(
                     text = "Recent Vault Uploads",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 TextButton(
                     onClick = onNavigateToVault,
                     modifier = Modifier.bounceClick(scaleDown = 0.95f, onClick = onNavigateToVault)
                 ) {
-                    Text("View All →", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "View All →",
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalBluePrimary
+                    )
                 }
             }
         }
@@ -456,6 +486,43 @@ private fun DashboardContent(
         }
 
         item { Spacer(modifier = Modifier.height(Dimens.Spacing24)) }
+    }
+}
+
+@Composable
+private fun ActionPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(Dimens.RadiusFull),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            width = Dimens.BorderThin,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+        ),
+        shadowElevation = 0.5.dp,
+        modifier = Modifier.bounceClick(scaleDown = 0.95f, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = RoyalBluePrimary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 

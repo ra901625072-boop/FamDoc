@@ -2,6 +2,7 @@ package com.famdoc.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,84 +35,121 @@ fun FamDocDrawer(
     onLogout: () -> Unit,
     onCloseDrawer: () -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background == DarkAmoledBackground
-
-    val drawerHeaderBackground = if (isDark) {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xFF000000), Color(0xFF141416))
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(MintPrimaryDark, MintPrimary)
-        )
-    }
+    val isDark = MaterialTheme.colorScheme.background == DarkCharcoalCanvas
 
     ModalDrawerSheet(
-        modifier = Modifier.width(310.dp),
-        drawerContainerColor = MaterialTheme.colorScheme.surface
+        modifier = Modifier.width(Dimens.SidebarWidth),
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerShape = RoundedCornerShape(
+            topStart = 0.dp,
+            bottomStart = 0.dp,
+            topEnd = Dimens.Radius2ExtraLarge,
+            bottomEnd = Dimens.Radius2ExtraLarge
+        )
     ) {
-        // Drawer Header with User Profile and Ambient Gradient
+        // Drawer Header Banner with Clean Surface & Profile Info (Web Parity)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(drawerHeaderBackground)
-                .padding(Dimens.Spacing24)
+                .background(if (isDark) AppBarBgDark else CardSurfaceLight)
+                .border(
+                    width = Dimens.BorderThin,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(topEnd = Dimens.Radius2ExtraLarge)
+                )
+                .padding(Dimens.Spacing20)
         ) {
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(54.dp)
-                            .pulsingAura(auraColor = BrandAccent, maxRadiusDp = 10.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(BrandAccent, BrandAccentLight)
-                                )
-                            )
-                            .border(2.dp, Color.White.copy(alpha = 0.9f), CircleShape),
-                        contentAlignment = Alignment.Center
+                            .weight(1f)
+                            .clickable {
+                                onNavigate("profile")
+                                onCloseDrawer()
+                            }
                     ) {
-                        Text(
-                            text = currentUser?.initials ?: "U",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0F172A)
-                            )
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(Dimens.Spacing16))
-                    Column {
-                        Text(
-                            text = currentUser?.username ?: "FamDoc User",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            ),
-                            maxLines = 1
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(Dimens.RadiusSmall),
-                            color = Color.White.copy(alpha = 0.2f),
-                            modifier = Modifier.padding(top = Dimens.Spacing4)
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .pulsingAura(auraColor = BrandAccent, maxRadiusDp = 8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(BrandAccent, BrandAccentLight)
+                                    )
+                                )
+                                .border(2.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (currentUser?.isAdmin == true) "Vault Administrator" else "Family Member",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.sp
-                                ),
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                text = currentUser?.initials ?: "U",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF0F172A)
+                                )
                             )
                         }
+                        Spacer(modifier = Modifier.width(Dimens.Spacing12))
+                        Column {
+                            Text(
+                                text = currentUser?.username ?: "FamDoc User",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    letterSpacing = (-0.2).sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Surface(
+                                shape = RoundedCornerShape(Dimens.RadiusSmall),
+                                color = if (isDark) DarkRoyalBlueContainer else RoyalBlueContainer,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isDark) RoyalBluePrimary.copy(alpha = 0.4f) else SyncingBorder
+                                )
+                            ) {
+                                Text(
+                                    text = if (currentUser?.isAdmin == true) "Vault Administrator" else "Family Member",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = if (isDark) OnDarkRoyalBlueContainer else RoyalBluePrimary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Close Drawer Button
+                    IconButton(
+                        onClick = onCloseDrawer,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .bounceClick(scaleDown = 0.9f) { onCloseDrawer() }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close navigation menu",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.height(Dimens.Spacing12))
+
+                Spacer(modifier = Modifier.height(Dimens.Spacing10))
                 Text(
                     text = currentUser?.email ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
             }
@@ -119,7 +157,7 @@ fun FamDocDrawer(
 
         Spacer(modifier = Modifier.height(Dimens.Spacing12))
 
-        // Navigation Items
+        // Navigation Items (Web Parity: Active item has solid Royal Blue fill)
         DrawerItem("Dashboard", Icons.Default.Dashboard, currentRoute == "dashboard") {
             onNavigate("dashboard")
             onCloseDrawer()
@@ -140,12 +178,12 @@ fun FamDocDrawer(
             onNavigate("trash")
             onCloseDrawer()
         }
-        DrawerItem("Profile & Credentials", Icons.Default.Person, currentRoute == "profile") {
+        DrawerItem("Profile & Security", Icons.Default.Person, currentRoute == "profile") {
             onNavigate("profile")
             onCloseDrawer()
         }
 
-        // Minimal Quick Theme Mode Switcher inside Drawer
+        // Appearance Mode Section
         val appConfig = com.famdoc.app.FamDocApplication.instance.appConfig
         val currentThemeMode by appConfig.themeMode.collectAsState()
 
@@ -159,7 +197,7 @@ fun FamDocDrawer(
                     letterSpacing = 1.sp,
                     fontSize = 10.sp
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
             )
             ThemeSelector(
@@ -176,7 +214,7 @@ fun FamDocDrawer(
             modifier = Modifier.padding(horizontal = Dimens.Spacing16)
         )
 
-        // Logout action
+        // Sign Out Action
         DrawerItem(
             title = "Sign Out",
             icon = Icons.AutoMirrored.Filled.ExitToApp,
@@ -204,21 +242,23 @@ private fun DrawerItem(
             Icon(
                 imageVector = icon,
                 contentDescription = title,
-                tint = if (selected) MaterialTheme.colorScheme.primary else color
+                tint = if (selected) Color.White else color
             )
         },
         label = {
             Text(
                 text = title,
-                color = if (selected) MaterialTheme.colorScheme.primary else color,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                color = if (selected) Color.White else color,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 14.sp
             )
         },
         selected = selected,
         onClick = onClick,
         shape = RoundedCornerShape(Dimens.RadiusMedium),
         colors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            selectedContainerColor = RoyalBluePrimary,
+            unselectedContainerColor = Color.Transparent
         ),
         modifier = Modifier
             .padding(horizontal = Dimens.Spacing12, vertical = Dimens.Spacing2)
