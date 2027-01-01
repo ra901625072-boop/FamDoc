@@ -19,11 +19,11 @@ RUN mkdir -p src \
     && echo "pub fn _stub() {}" > src/lib.rs \
     && echo "fn main() {}" > src/main.rs \
     && cargo build --release --locked \
-    && rm -rf src target/release/deps/famdoc_backend* target/release/famdoc-backend
+    && rm -rf src target/release/famdoc-backend target/release/deps/*famdoc_backend* target/release/.fingerprint/famdoc-backend-*
 
 COPY backend-rs/src ./src
 
-RUN cargo build --release --locked
+RUN touch src/lib.rs src/main.rs && cargo build --release --locked
 
 FROM debian:bookworm-slim AS runner
 
