@@ -156,9 +156,9 @@ async fn init_sqlite(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
         "CREATE INDEX IF NOT EXISTS ix_password_reset_otps_hash ON password_reset_otps(otp_code_hash)",
     ];
 
-    for sql in stmts {
-        sqlx::query(sql).execute(pool).await?;
-    }
+    // Run all idempotent DDL statements in a single simple-protocol round-trip (~1s vs ~30s on Neon)
+    let batch_sql = stmts.join(";\n");
+    sqlx::raw_sql(&batch_sql).execute(pool).await?;
     Ok(())
 }
 
@@ -314,8 +314,8 @@ async fn init_postgres(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         "ALTER TABLE IF EXISTS files ALTER COLUMN size_bytes TYPE BIGINT",
     ];
 
-    for sql in stmts {
-        sqlx::query(sql).execute(pool).await?;
-    }
+    // Run all idempotent DDL statements in a single simple-protocol round-trip (~1s vs ~30s on Neon)
+    let batch_sql = stmts.join(";\n");
+    sqlx::raw_sql(&batch_sql).execute(pool).await?;
     Ok(())
 }
