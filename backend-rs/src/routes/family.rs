@@ -103,8 +103,8 @@ pub async fn setup_family(
     let formatted = format!("{}-{}", &plaintext[..4], &plaintext[4..]);
     let hashed = hash_password(&plaintext).map_err(AppError::internal)?;
     let sha = hash_family_secret_code_lookup(&plaintext);
-    // Intentional product parity: 1-minute ephemeral invite pass matching FamilyPage/ProfilePage countdown timer
-    let expires_at = Utc::now() + Duration::minutes(1);
+    // 5-minute ephemeral invite pass matching FamilyPage/ProfilePage countdown timer
+    let expires_at = Utc::now() + Duration::minutes(5);
     let now = Utc::now();
 
     match &state.db {
@@ -612,8 +612,8 @@ pub async fn regenerate_code(
     let formatted = format!("{}-{}", &plaintext[..4], &plaintext[4..]);
     let hashed = hash_password(&plaintext).map_err(AppError::internal)?;
     let sha = hash_family_secret_code_lookup(&plaintext);
-    // Intentional product parity: 1-minute ephemeral invite pass matching FamilyPage/ProfilePage countdown timer
-    let expires_at = Utc::now() + Duration::minutes(1);
+    // 5-minute ephemeral invite pass matching FamilyPage/ProfilePage countdown timer
+    let expires_at = Utc::now() + Duration::minutes(5);
 
     match &state.db {
         DbPool::Sqlite(p) => {

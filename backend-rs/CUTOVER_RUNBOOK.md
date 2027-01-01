@@ -26,7 +26,7 @@
    - `mock_google_*` tokens rejected (`401`) unless `APP_ENV=development`.
    - `/api/internal/cleanup-retention` fails closed (`403`) when `INTERNAL_API_SECRET` is unset/invalid.
    - Plaintext OTP no longer logged at `INFO` after Resend/SMTP delivery succeeds.
-   - Family invite code `expires_at` preserves the intentional **1-minute** ephemeral limit across `auth.rs` and `family.rs` (matching commit `7027819` and the live countdown UI in `FamilyPage.tsx` / `ProfilePage.tsx`).
+   - Family invite code `expires_at` is set to **5 minutes** across `auth.rs`, `family.rs`, `backend/routers/`, and the live countdown UI in `FamilyPage.tsx` / `ProfilePage.tsx`.
    - `backend-rs/Dockerfile` builds from the repository root (`docker build -f backend-rs/Dockerfile .`) with `FROM rust:1-slim-bookworm AS builder` (satisfying the Rust `1.89+` MSRV of `Cargo.lock`).
    - Password reset explicitly inserts both `current_token_jti` and `mobile_token_jti` into `revoked_tokens`.
    - `preview_token` minted per caller outside shared family caches (no cross-user token leak).

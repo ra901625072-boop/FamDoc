@@ -26,7 +26,7 @@ export function ProfilePage() {
   const [maxMembers, setMaxMembers] = useState(10);
   const [savingFamily, setSavingFamily] = useState(false);
 
-  // Code & 1-Minute Expiration State
+  // Code & 5-Minute Expiration State
   const [localSecretCode, setLocalSecretCode] = useState<string | null>(() => {
     return typeof window !== 'undefined' ? localStorage.getItem('famdoc_family_secret_code') : null;
   });
@@ -59,7 +59,7 @@ export function ProfilePage() {
     }
   }, [family]);
 
-  // Live 1-Minute Countdown Timer
+  // Live 5-Minute Countdown Timer
   useEffect(() => {
     if (!expiresAt) {
       setTimeLeft(null);
@@ -185,7 +185,7 @@ export function ProfilePage() {
       return;
     }
     if (timeLeft === 0) {
-      alert('This invitation code has expired (it was only valid for 1 minute). Please click "Regenerate 1-Min Code" to create a fresh code.');
+      alert('This invitation code has expired (it was only valid for 5 minutes). Please click "Regenerate 5-Min Code" to create a fresh code.');
       return;
     }
     navigator.clipboard.writeText(effectiveCode);
@@ -205,11 +205,11 @@ export function ProfilePage() {
       if (res && res.secret_code) {
         localStorage.setItem('famdoc_family_secret_code', res.secret_code);
         setLocalSecretCode(res.secret_code);
-        const exp = res.expires_at || new Date(Date.now() + 60 * 1000).toISOString();
+        const exp = res.expires_at || new Date(Date.now() + 5 * 60 * 1000).toISOString();
         localStorage.setItem('famdoc_family_code_expires_at', exp);
         setExpiresAt(exp);
         setStatusMsg({
-          text: `New 1-minute family code generated: ${res.secret_code} (Valid for 60 seconds)`,
+          text: `New 5-minute family code generated: ${res.secret_code} (Valid for 5 minutes)`,
           type: 'success',
         });
       }
@@ -249,12 +249,17 @@ export function ProfilePage() {
           }}
         >
           <i className="fas fa-exclamation-circle" aria-hidden="true" />
-          <span>Expired (1-Min Limit)</span>
+          <span>Expired (5-Min Limit)</span>
         </span>
       );
     }
 
-    if (timeLeft > 65) {
+    const formattedCountdown =
+      timeLeft >= 60
+        ? `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, '0')}`
+        : `${timeLeft}s`;
+
+    if (timeLeft > 305) {
       return (
         <span
           style={{
@@ -269,7 +274,7 @@ export function ProfilePage() {
             gap: '0.35rem',
             border: '1px solid rgba(16, 185, 129, 0.3)',
           }}
-          title="Active standard code. Click 'Generate New 1-Min Code' below for disposable 60s security."
+          title="Active standard code. Click 'Generate 5-Min Code' below for disposable 5-minute security."
         >
           <i className="fas fa-shield-alt" aria-hidden="true" />
           <span>Standard Access Code</span>
@@ -277,7 +282,7 @@ export function ProfilePage() {
       );
     }
 
-    if (timeLeft <= 15) {
+    if (timeLeft <= 30) {
       return (
         <span
           style={{
@@ -315,7 +320,7 @@ export function ProfilePage() {
         }}
       >
         <i className="fas fa-stopwatch" aria-hidden="true" />
-        <span>Valid for: {timeLeft}s</span>
+        <span>Valid for: {formattedCountdown}</span>
       </span>
     );
   };
@@ -496,7 +501,7 @@ export function ProfilePage() {
               Family Vault Details
             </h2>
             <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.82rem', color: 'var(--text-ink-muted)' }}>
-              Configure vault identity and manage 1-minute ephemeral invite passes.
+              Configure vault identity and manage 5-minute ephemeral invite passes.
             </p>
           </div>
 
@@ -578,7 +583,7 @@ export function ProfilePage() {
                   </span>
                 </div>
 
-                {/* Zone 2: Ephemeral 1-Minute Invitation Pass */}
+                {/* Zone 2: Ephemeral 5-Minute Invitation Pass */}
                 <div id="ticket-reveal-container">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                     <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-ink-muted)', fontWeight: 600 }}>
@@ -598,12 +603,12 @@ export function ProfilePage() {
                     <div>
                       <div className="ticket-label" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <span>Family Invitation Pass</span>
-                        {timeLeft !== null && timeLeft > 0 && timeLeft <= 65 && (
-                          <span style={{ color: timeLeft <= 15 ? '#f59e0b' : '#10b981', fontSize: '0.7rem', fontWeight: 600 }}>
-                            ● Active 1-Min Code
+                        {timeLeft !== null && timeLeft > 0 && timeLeft <= 305 && (
+                          <span style={{ color: timeLeft <= 30 ? '#f59e0b' : '#10b981', fontSize: '0.7rem', fontWeight: 600 }}>
+                            ● Active 5-Min Code
                           </span>
                         )}
-                        {timeLeft !== null && timeLeft > 65 && (
+                        {timeLeft !== null && timeLeft > 305 && (
                           <span style={{ color: '#10b981', fontSize: '0.7rem', fontWeight: 600 }}>
                             ● Vault Secret Code
                           </span>
@@ -653,17 +658,17 @@ export function ProfilePage() {
                     <i className={`fas fa-sync-alt ${regenCodeMut.isPending ? 'fa-spin' : ''}`} aria-hidden="true" />
                     <span>
                       {regenCodeMut.isPending
-                        ? 'Generating Secure 1-Min Code...'
+                        ? 'Generating Secure 5-Min Code...'
                         : effectiveCode
-                        ? 'Regenerate 1-Min Code'
-                        : 'Generate 1-Min Code'}
+                        ? 'Regenerate 5-Min Code'
+                        : 'Generate 5-Min Code'}
                     </span>
                   </button>
 
                   <div style={{ marginTop: '0.75rem', fontSize: '0.78rem', color: 'var(--text-ink-muted)', display: 'flex', alignItems: 'center', gap: '0.45rem', lineHeight: 1.4 }}>
                     <i className="fas fa-shield-alt" style={{ color: 'var(--accent-brand)', fontSize: '0.85rem' }} aria-hidden="true" />
                     <span>
-                      For security, generated codes automatically expire after <strong>60 seconds</strong>. Family members must submit it in &quot;Join Family Vault&quot; before the timer runs out.
+                      For security, generated codes automatically expire after <strong>5 minutes</strong>. Family members must submit it in &quot;Join Family Vault&quot; before the timer runs out.
                     </span>
                   </div>
                 </div>

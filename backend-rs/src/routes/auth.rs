@@ -402,8 +402,8 @@ async fn create_default_family_for_admin(state: &AppState, user: &UserRow) -> Ap
     let plaintext = generate_family_secret_code(&fam_name, 10);
     let hashed = hash_password(&plaintext).map_err(AppError::internal)?;
     let sha = hash_family_secret_code_lookup(&plaintext);
-    // Intentional product parity: 1-minute ephemeral invite pass matching FamilyPage/ProfilePage countdown timer
-    let expires_at = Utc::now() + Duration::minutes(1);
+    // 5-minute ephemeral invite pass matching FamilyPage/ProfilePage countdown timer
+    let expires_at = Utc::now() + Duration::minutes(5);
     let now = Utc::now();
 
     match &state.db {
@@ -879,13 +879,14 @@ pub async fn family_login(
             existing.role = "member".to_string();
             existing
         } else {
-            let valid_pw = existing
-                .password_hash
-                .as_deref()
-                .is_some_and(|h| verify_password(&login_in.password, h));
-            if !valid_pw {
+            let Some(pw_hash) = existing.password_hash.as_deref() else {
                 return Err(AppError::unauthorized(
-                    "Incorrect password for the existing account.",
+                    "This email uses Google Sign-In. Please sign in with Google or reset your password first.",
+                ));
+            };
+            if !verify_password(&login_in.password, pw_hash) {
+                return Err(AppError::unauthorized(
+                    "Incorrect password for the existing account. Use Forgot Password if you do not remember it.",
                 ));
             }
             if existing.family_id.is_some() {

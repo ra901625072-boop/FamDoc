@@ -97,7 +97,7 @@ def register(user_in: schemas.UserRegister, db: Session = Depends(get_db)):
         secret_code_hash=hashed_code,
         secret_code_sha256=sha256_hash,
         max_members=10,
-        expires_at=datetime.now(timezone.utc) + timedelta(minutes=1)
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5)
     )
     db.add(new_family)
     db.flush()
@@ -370,7 +370,7 @@ def google_verify(request: Request, verify_in: schemas.GoogleAuthVerify, db: Ses
                 secret_code_hash=hashed_code,
                 secret_code_sha256=sha256_hash,
                 max_members=10,
-                expires_at=datetime.now(timezone.utc) + timedelta(minutes=1)
+                expires_at=datetime.now(timezone.utc) + timedelta(minutes=5)
             )
             db.add(new_family)
             db.flush()

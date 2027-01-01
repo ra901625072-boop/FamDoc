@@ -40,7 +40,7 @@ export function FamilyPage() {
     }
   }, [family]);
 
-  // Live 1-Minute Countdown Timer
+  // Live 5-Minute Countdown Timer
   useEffect(() => {
     if (!expiresAt) {
       setTimeLeft(null);
@@ -87,7 +87,7 @@ export function FamilyPage() {
       return;
     }
     if (timeLeft === 0) {
-      alert('This family code has expired (it was only valid for 1 minute). Please click the regenerate button to create a fresh code.');
+      alert('This family code has expired (it was only valid for 5 minutes). Please click the regenerate button to create a fresh code.');
       return;
     }
     navigator.clipboard.writeText(effectiveCode);
@@ -108,10 +108,10 @@ export function FamilyPage() {
         if (res && res.secret_code) {
           localStorage.setItem('famdoc_family_secret_code', res.secret_code);
           setLocalSecretCode(res.secret_code);
-          const exp = res.expires_at || new Date(Date.now() + 60 * 1000).toISOString();
+          const exp = res.expires_at || new Date(Date.now() + 5 * 60 * 1000).toISOString();
           localStorage.setItem('famdoc_family_code_expires_at', exp);
           setExpiresAt(exp);
-          alert(`New 1-minute secret code generated: ${res.secret_code} (Valid for 60 seconds)`);
+          alert(`New 5-minute secret code generated: ${res.secret_code} (Valid for 5 minutes)`);
           refetchFamily();
         }
       } catch (err: unknown) {
@@ -232,7 +232,7 @@ export function FamilyPage() {
                     className={`fas ${
                       timeLeft === 0
                         ? 'fa-exclamation-circle'
-                        : timeLeft > 65
+                        : timeLeft > 305
                         ? 'fa-shield-alt'
                         : 'fa-stopwatch'
                     }`}
@@ -240,12 +240,12 @@ export function FamilyPage() {
                   />
                   <span>
                     {timeLeft === 0
-                      ? 'Expired (1-Min Limit)'
-                      : timeLeft > 65
+                      ? 'Expired (5-Min Limit)'
+                      : timeLeft > 305
                       ? 'Standard Access Code'
-                      : timeLeft <= 15
+                      : timeLeft <= 30
                       ? `Expiring in: ${timeLeft}s`
-                      : `Valid for: ${timeLeft}s`}
+                      : `Valid for: ${timeLeft >= 60 ? `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, '0')}` : `${timeLeft}s`}`}
                   </span>
                 </span>
               )}
@@ -267,7 +267,7 @@ export function FamilyPage() {
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={handleRegenerateCode}
-                title="Regenerate 1-minute secret invite code"
+                title="Regenerate 5-minute secret invite code"
                 style={{ padding: '0.5rem 0.75rem' }}
                 disabled={regenCodeMut.isPending}
               >
@@ -551,7 +551,7 @@ export function FamilyPage() {
                         className={`fas ${
                           timeLeft === 0
                             ? 'fa-exclamation-circle'
-                            : timeLeft > 65
+                            : timeLeft > 305
                             ? 'fa-shield-alt'
                             : 'fa-stopwatch'
                         }`}
@@ -559,12 +559,12 @@ export function FamilyPage() {
                       />
                       <span>
                         {timeLeft === 0
-                          ? 'Expired (1-Min Limit)'
-                          : timeLeft > 65
+                          ? 'Expired (5-Min Limit)'
+                          : timeLeft > 305
                           ? 'Standard Access Code'
-                          : timeLeft <= 15
+                          : timeLeft <= 30
                           ? `Expiring in: ${timeLeft}s`
-                          : `Valid for: ${timeLeft}s`}
+                          : `Valid for: ${timeLeft >= 60 ? `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, '0')}` : `${timeLeft}s`}`}
                       </span>
                     </span>
                   </div>

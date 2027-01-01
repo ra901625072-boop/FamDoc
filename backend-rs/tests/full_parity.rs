@@ -274,8 +274,8 @@ async fn family_login_member_removal_rejoin_and_cross_user_cache_isolation() {
         .with_timezone(&Utc);
     let secs_left = (exp_dt - Utc::now()).num_seconds();
     assert!(
-        (30..=75).contains(&secs_left),
-        "invite expiry must match 1-min ephemeral countdown UI (got {secs_left}s)"
+        (270..=315).contains(&secs_left),
+        "invite expiry must match 5-min ephemeral countdown UI (got {secs_left}s)"
     );
 
     // Member joins via /api/auth/family-login

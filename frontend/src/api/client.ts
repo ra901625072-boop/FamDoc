@@ -102,7 +102,28 @@ async function performRequest<T>(path: string, options: RequestInit = {}): Promi
   });
 
   if (response.status === 401) {
-    if (typeof window !== 'undefined') {
+    const cleanPath = path.split('?')[0];
+    const isAuthCredentialEndpoint =
+      cleanPath === '/api/auth/login' ||
+      cleanPath === '/api/auth/family-login' ||
+      cleanPath === '/api/auth/register' ||
+      cleanPath === '/api/auth/google/verify';
+
+    let detailMsg = '';
+    try {
+      const errData = await response.json();
+      if (typeof errData.detail === 'string') {
+        detailMsg = errData.detail;
+      } else if (Array.isArray(errData.detail) && errData.detail.length > 0) {
+        const firstErr = errData.detail[0];
+        const field = firstErr.loc ? firstErr.loc[firstErr.loc.length - 1] : 'field';
+        detailMsg = translateValidationError(String(field), firstErr.msg || 'Invalid value');
+      }
+    } catch {
+      // JSON parse failed, fall back to contextual default
+    }
+
+    if (!isAuthCredentialEndpoint && typeof window !== 'undefined') {
       const isMockToken = token && token.startsWith('mock_e2e_');
       if (!isMockToken) {
         localStorage.removeItem('famdoc_token');
@@ -126,7 +147,11 @@ async function performRequest<T>(path: string, options: RequestInit = {}): Promi
         }
       }
     }
-    throw new ApiError('Session expired. Please log in again.', 401);
+
+    const fallbackMsg = isAuthCredentialEndpoint
+      ? 'Authentication failed. Please check your credentials and try again.'
+      : 'Session expired. Please log in again.';
+    throw new ApiError(detailMsg || fallbackMsg, 401);
   }
 
   if (!response.ok) {
