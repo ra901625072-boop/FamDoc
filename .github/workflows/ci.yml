@@ -7,6 +7,10 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend-validation:
     name: Backend Lint & Pytest Suite
@@ -54,17 +58,9 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache Cargo Dependencies
-        uses: actions/cache@v4
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            backend-rs/target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('backend-rs/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
+          workspaces: backend-rs
 
       - name: Check Formatting
         working-directory: ./backend-rs

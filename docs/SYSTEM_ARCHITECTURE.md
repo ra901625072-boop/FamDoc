@@ -1,5 +1,7 @@
 # Family Document Management System (FDMS) - Deep Project Explanation
 
+> **Current Production Note:** The live backend has migrated from Python FastAPI (`backend/`, kept as the instant rollback path) to **Rust `axum`/`tokio`/`sqlx`/`rustls` (`backend-rs/`)** on **Railway** with **Neon PostgreSQL** and the **React 19 + Vite 6 SPA (`frontend/`)** on **Vercel**. See [CUTOVER_RUNBOOK.md](../backend-rs/CUTOVER_RUNBOOK.md) for wire-compatibility and HA details.
+
 The **Family Document Management System (FDMS)** (internally referred to as **FamilyVault** or **FamDoc**) is a full-stack, secure, and resilient document management platform designed for families. It provides a shared storage space where members can upload, organize, and preview files.
 
 The application is built around a **Dual-Tier Resilient Storage** paradigm:

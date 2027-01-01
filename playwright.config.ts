@@ -12,10 +12,10 @@ export default defineConfig({
     screenshot: 'on',
   },
   webServer: {
-    command: 'python -m http.server 3000 -d frontend/dist',
+    command: 'npm --prefix frontend run preview -- --port 3000 --host 127.0.0.1 --strictPort',
     url: 'http://127.0.0.1:3000',
     reuseExistingServer: !process.env.CI,
-    timeout: 10000,
+    timeout: 15000,
   },
   projects: [
     {

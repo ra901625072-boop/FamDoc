@@ -1,7 +1,7 @@
 {
   "name": "famdoc",
   "version": "2.0.0",
-  "description": "FamDoc — Family Document Vault (Vercel Frontend + Railway FastAPI Backend + Supabase PostgreSQL)",
+  "description": "FamDoc — Family Document Vault (Vercel Frontend + Railway Rust Backend + Neon PostgreSQL)",
   "scripts": {
     "frontend:dev": "cd frontend && npm run dev",
     "frontend:build": "cd frontend && npm run build",

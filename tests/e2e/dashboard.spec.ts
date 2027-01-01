@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Baseline Dashboard (Old Frontend)', () => {
+test.describe('Dashboard (React 19 SPA)', () => {
   test('TC-03: Dashboard Protected Shell & Layout', async ({ page }) => {
     // Seed authenticated session in localStorage
     await page.addInitScript(() => {
@@ -28,7 +28,5 @@ test.describe('Baseline Dashboard (Old Frontend)', () => {
 
     // Verify quick action toolbar
     await expect(page.locator('#btn-quick-upload')).toBeVisible();
-
-    await page.screenshot({ path: 'tests/e2e/screenshots/baseline_dashboard.png' });
   });
 });

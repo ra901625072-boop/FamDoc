@@ -5,14 +5,15 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack_Compose-4285F4?style=for-the-badge&logo=android&logoColor=white" alt="Jetpack Compose" />
-  <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/React_19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" />
   <img src="https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL" />
   <img src="https://img.shields.io/badge/Google_Drive_API-4285F4?style=for-the-badge&logo=googledrive&logoColor=white" alt="Google Drive" />
   <img src="https://img.shields.io/badge/Biometrics-AndroidX-green?style=for-the-badge&logo=android" alt="Biometrics" />
 </p>
 
 <p align="center">
-  <b>Enterprise-Grade, Resilient Family Vault with Native Android & FastAPI Multi-Account Cloud Storage</b>
+  <b>Enterprise-Grade, Resilient Family Vault with Native Android, React 19 SPA &amp; Rust (`axum`/`sqlx`) Multi-Account Cloud Storage</b>
 </p>
 
 <p align="center">
@@ -44,7 +45,7 @@
 - ☁️ **Production Deployable Architecture:**
   - **Frontend:** Hosted on **Vercel** with automated SPA rewrites and edge caching (`vercel.json`).
   - **Backend:** Hosted on **Railway** via Dockerfile container with dynamic `$PORT` binding (`railway.json`).
-  - **Database:** Hosted on **Supabase** (PostgreSQL with SSL transaction pooler and connection resilience).
+  - **Database:** Hosted on **Neon** (Lakebase PostgreSQL with PgBouncer pooling, SSL, and direct unpooled migrations).
 
 ---
 
@@ -57,14 +58,14 @@ flowchart TD
         B["💻 Web SPA (React 19 + Vite 6 on Vercel)"]
     end
 
-    subgraph Backend["FastAPI Backend Engine (Railway)"]
+    subgraph Backend["Rust Backend Engine (axum + tokio on Railway)"]
         C["API Gateway & JWT Auth"]
-        D["Storage Router & Queue"]
-        E["Fernet Encryption Engine"]
+        D["Storage Router & Streaming Queue"]
+        E["Pure-Rust Fernet Encryption"]
     end
 
     subgraph Storage["Storage & Persistence Layer"]
-        F[("🐘 Supabase PostgreSQL")]
+        F[("🐘 Neon PostgreSQL")]
         G["📁 Google Drive Multi-Account Pool"]
         H["💾 Local Encrypted Failover Vault"]
     end
@@ -88,40 +89,43 @@ FamDoc/
 ├── android/                   # Native Android application (Kotlin + Jetpack Compose)
 │   ├── app/src/main/java/     # Compose UI, ViewModels, Repository, Biometrics
 │   └── build.gradle.kts       # Gradle build configuration
-├── backend/                   # FastAPI Backend Server
-│   ├── app/                   # API routes, core security, models, services
-│   ├── Dockerfile             # Multi-stage container for Railway deployment
-│   ├── requirements.txt       # Python dependencies (FastAPI, SQLAlchemy, psycopg2)
-│   └── main.py                # Server entry point
+├── backend-rs/                # Primary Production Backend (Rust: axum, tokio, sqlx, rustls)
+│   ├── src/                   # Routes, DB/HA coordinator, crypto parity, storage providers
+│   ├── tests/                 # Crypto, full parity, multi-drive/HA & stress suites
+│   ├── Dockerfile             # Cached multi-stage Docker build for Railway
+│   └── CUTOVER_RUNBOOK.md     # Cutover, env var & <1-minute rollback runbook
+├── backend/                   # Legacy Python FastAPI backend (retained as rollback oracle)
+│   ├── routers/               # Original FastAPI routers
+│   ├── storage/               # Original cloud/local storage providers
+│   └── requirements.txt       # Python dependencies
 ├── frontend/                  # Modern Web SPA (React 19 + TypeScript + Vite 6)
 │   ├── src/                   # Components, pages, hooks, stores, API client
 │   ├── public/                # Static assets, Android APK download
-│   ├── vercel.json            # Subdirectory Vercel deployment configuration
 │   └── vite.config.ts         # Vite bundler configuration
-├── frontend-legacy/           # Preserved legacy Vanilla JS frontend
-├── docs/                      # Technical specifications & UI/UX polish audits
-├── tests/e2e/                 # Playwright E2E parity test suite
-├── Dockerfile                 # Root Dockerfile for Railway backend deployment
-├── railway.json               # Railway deployment configuration
-├── vercel.json                # Root Vercel deployment configuration
-├── build_apk.bat              # One-click Android APK build script
-└── install_debug.bat          # ADB debug install script
+├── docs/                      # Technical specifications & architecture guides
+├── scripts/                   # Windows Android build/install batch scripts
+├── tests/e2e/                 # Playwright E2E test suite
+├── Dockerfile                 # Legacy Python rollback Dockerfile
+├── railway.json               # Railway config (points to backend-rs/Dockerfile)
+└── vercel.json                # Root Vercel deployment configuration
 ```
 
 ---
 
 ## 🚀 Getting Started
 
-### 1. Backend Setup (Local Development)
+### 1. Backend Setup (Local Development — Rust)
 
 ```bash
-cd backend
-python -m venv venv
-venv\Scripts\activate          # On Linux/macOS: source venv/bin/activate
-pip install -r requirements.txt
-python main.py
+cd backend-rs
+cargo run
 ```
-Backend will start on `http://localhost:8000` with Swagger docs available at `http://localhost:8000/docs`.
+The Rust backend binds `0.0.0.0:8000` (local SQLite WAL by default) with `/api/health`. Run parity and stress tests with:
+```bash
+cargo test --locked
+```
+
+*(The legacy Python FastAPI rollback backend remains runnable under `backend/` via `pip install -r requirements.txt && python main.py`.)*
 
 ### 2. Frontend Setup (React 19 + Vite 6)
 
@@ -133,7 +137,7 @@ npm run build                  # Builds production bundle to dist/
 npm test                       # Runs Vitest unit tests
 ```
 
-### 3. Production Deployment (Vercel + Railway + Supabase)
+### 3. Production Deployment (Vercel + Railway + Neon)
 
 #### A. Frontend on Vercel
 1. Import repository into **Vercel**.
@@ -144,24 +148,24 @@ npm test                       # Runs Vitest unit tests
 
 #### B. Backend on Railway
 1. Create a new project on **Railway** connected to this GitHub repository.
-2. Railway detects `railway.json` and `Dockerfile` automatically.
+2. Railway detects `railway.json` and builds `backend-rs/Dockerfile` from the repository root automatically.
 3. Under **Variables**, add:
-   - `DATABASE_URL` = Your Supabase PostgreSQL connection string (e.g. `postgresql://postgres.[REF]:[PASSWORD]@aws-0-[REGION].pooler.supabase.com:6543/postgres?sslmode=require`)
+   - `DATABASE_URL` = Your Neon pooled PostgreSQL connection string (with `-pooler` and `sslmode=require`)
+   - `DATABASE_URL_UNPOOLED` = Your Neon direct PostgreSQL connection string (without `-pooler`, used for startup migrations)
    - `JWT_SECRET` = A secure random secret string
    - `FRONTEND_URL` = `https://<your-vercel-app>.vercel.app`
 4. Railway will build the container, bind to `$PORT`, and run health checks at `/api/health`.
 
-#### C. Database on Supabase
-1. Create a project in [Supabase](https://supabase.com).
-2. Go to **Project Settings → Database → Connection String**.
-3. Select **URI** mode and copy the transaction pooler connection string (Port `6543`) or direct string (`5432`).
-4. Set as `DATABASE_URL` in Railway. Tables and migrations initialize automatically on server start.
+#### C. Database on Neon
+1. Create or link a project in [Neon](https://neon.com).
+2. Copy the **Pooled** connection string (`DATABASE_URL`) and **Direct** connection string (`DATABASE_URL_UNPOOLED`).
+3. Set both in Railway / Render environment variables. Tables and migrations initialize automatically on server start via `DATABASE_URL_UNPOOLED`.
 
-### 3. Android App Build
+### 4. Android App Build
 
 Ensure Android SDK / Android Studio is installed, then build debug APK:
-```bash
-./build_apk.bat
+```cmd
+scripts\build_apk.bat
 ```
 
 ---

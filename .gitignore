@@ -107,3 +107,13 @@ Thumbs.db
 Desktop.ini
 .neon
 backend-rs/target/
+.gravitas/
+graphify-out/
+*.db
+local_vault/
+backend/local_vault/
+test-results/
+tests/e2e/screenshots/
+FamDoc-updated.apk
+.pytest_cache/
+.ruff_cache/

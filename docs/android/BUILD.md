@@ -6,18 +6,18 @@ This document describes how to compile debug and release builds of the FamDoc An
 
 ## 1. Quick Build Commands (Windows)
 
-We provide automated batch scripts in the project root:
+We provide automated batch scripts in `scripts\`:
 
 ### Build Debug APK
 ```cmd
-build_apk.bat
+scripts\build_apk.bat
 ```
 * **Output**: `builds\debug\FamDoc-debug.apk`
 * **Use Case**: Local development, USB device testing, emulator testing.
 
 ### Build Production Release (APK + AAB)
 ```cmd
-build_release.bat
+scripts\build_release.bat
 ```
 * **Output**:
   - Release APK: `builds\release\FamDoc-release.apk`
@@ -26,7 +26,7 @@ build_release.bat
 
 ### Clean Build Cache
 ```cmd
-clean_build.bat
+scripts\clean_build.bat
 ```
 * Purges Gradle cache, intermediate objects, and cleans output directories.
 

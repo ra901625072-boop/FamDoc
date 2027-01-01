@@ -13,9 +13,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend-rs/Cargo.toml backend-rs/Cargo.lock ./
+
+# Pre-compile dependencies in a cached Docker layer so source-only edits rebuild quickly
+RUN mkdir -p src \
+    && echo "pub fn _stub() {}" > src/lib.rs \
+    && echo "fn main() {}" > src/main.rs \
+    && cargo build --release --locked \
+    && rm -rf src target/release/deps/famdoc_backend* target/release/famdoc-backend
+
 COPY backend-rs/src ./src
 
-RUN cargo build --release --locked && strip /app/target/release/famdoc-backend
+RUN cargo build --release --locked
 
 FROM debian:bookworm-slim AS runner
 

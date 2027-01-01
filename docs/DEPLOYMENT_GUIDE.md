@@ -1,4 +1,6 @@
-# Decoupled Deployment Guide: Vercel, Render & Supabase
+# Decoupled Deployment Guide: Vercel, Railway & Neon
+
+> **Current Production Note:** FamDoc now runs its **Rust (`backend-rs/`)** backend on **Railway** (`railway.json` → `backend-rs/Dockerfile`), **React 19 SPA (`frontend/`)** on **Vercel**, and **Neon PostgreSQL**. See [CUTOVER_RUNBOOK.md](../backend-rs/CUTOVER_RUNBOOK.md) for current Railway environment variables and rollback steps. The Render/Supabase steps below are retained for historical reference.
 
 This guide walks you through deploying the **FamDoc** frontend on Vercel, the FastAPI backend on Render, and connecting them to a **Supabase PostgreSQL** database.
 

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Baseline Landing & Showcase (Old Frontend)', () => {
+test.describe('Landing & Showcase (React 19 SPA)', () => {
   test('TC-02: Public Landing Hero, Categories & Actions', async ({ page }) => {
     await page.goto('/#/');
     await expect(page).toHaveTitle(/FamDoc/);
@@ -19,7 +19,5 @@ test.describe('Baseline Landing & Showcase (Old Frontend)', () => {
     const registerLink = page.locator('a[href="#/register"]');
     await expect(loginLink.first()).toBeVisible();
     await expect(registerLink.first()).toBeVisible();
-
-    await page.screenshot({ path: 'tests/e2e/screenshots/baseline_landing.png' });
   });
 });

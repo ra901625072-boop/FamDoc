@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Baseline Shared Vault Explorer (Old Frontend)', () => {
+test.describe('Shared Vault Explorer (React 19 SPA)', () => {
   test('TC-04: Vault Navigation, Toolbar, Search & Modals', async ({ page }) => {
     // Seed authenticated session in localStorage
     await page.addInitScript(() => {
@@ -30,9 +30,9 @@ test.describe('Baseline Shared Vault Explorer (Old Frontend)', () => {
     // Verify explorer item container
     await expect(page.locator('#items-wrapper')).toBeVisible();
 
-    // Verify drag overlay existence
-    await expect(page.locator('#drag-overlay')).toBeAttached();
-
-    await page.screenshot({ path: 'tests/e2e/screenshots/baseline_vault.png' });
+    // Verify explorer container and primary actions (#drag-overlay renders only during active drag)
+    await expect(page.locator('#explorer-container')).toBeVisible();
+    await expect(page.locator('#btn-new-folder')).toBeVisible();
+    await expect(page.locator('#btn-upload-file')).toBeVisible();
   });
 });
